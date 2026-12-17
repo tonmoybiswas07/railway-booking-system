@@ -14,6 +14,7 @@ export function SiteNav() {
         </Link>
         <nav className="flex items-center gap-4 text-sm text-navy-700">
           <Link href="/" className="hover:text-coral-600">Home</Link>
+          <Link href="/search" className="hover:text-coral-600">Search trains</Link>
           {!loading && user && (
             <Link href="/dashboard" className="hover:text-coral-600">Dashboard</Link>
           )}

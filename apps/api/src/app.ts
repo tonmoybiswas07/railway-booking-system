@@ -15,6 +15,7 @@ import { adminTrainsRouter } from "./modules/trains/train.routes";
 import { adminRoutesRouter } from "./modules/routes/route.routes";
 import { adminSchedulesRouter } from "./modules/schedules/schedule.routes";
 import { adminOccurrencesRouter } from "./modules/schedules/occurrence.routes";
+import { searchRouter, occurrencesRouter } from "./modules/search/search.routes";
 
 export const app = express();
 
@@ -58,6 +59,8 @@ app.use("/api/v1/admin/trains", adminTrainsRouter);
 app.use("/api/v1/admin/routes", adminRoutesRouter);
 app.use("/api/v1/admin/schedules", adminSchedulesRouter);
 app.use("/api/v1/admin/occurrences", adminOccurrencesRouter);
+app.use("/api/v1/search", searchRouter);
+app.use("/api/v1/occurrences", occurrencesRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
