@@ -2,6 +2,7 @@
 
 ## Status
 - **Date:** 2026-12-17
+- **Version:** 1.1 (MVP business rules aligned)
 - **Roles (exactly 3):** `passenger`, `admin`, `super_admin`
 - **Enforcement:** Backend/server-side only (frontend checks are UX only)
 - **Approval:** Awaiting approval
@@ -11,87 +12,78 @@
 | Role | Description |
 |---|---|
 | `passenger` | Public end-user. Created by public registration. |
-| `admin` | Privileged staff user for operations and restricted passenger support. Created/managed by `super_admin`. |
-| `super_admin` | Highest-privilege system administrator. Full admin + system/role management. |
+| `admin` | Privileged staff user for operations/catalog/bookings and restricted passenger support. Created/managed by `super_admin`. |
+| `super_admin` | Highest-privilege system administrator. All admin permissions plus admin/role/system/report management. |
 
-## 2) Permission matrix
+## 2) MVP permission matrix
 
-Legend: ✅ allowed, ❌ denied, ⚠️ restricted/conditional
+Legend: ✅ allowed, ❌ denied
 
 | Capability | passenger | admin | super_admin | Notes |
 |---|:---:|:---:|:---:|---|
 | **Public/Auth** |  |  |  |  |
-| Register public account | ✅ | ✅ (as public flow, still creates passenger) | ✅ (as public flow, still creates passenger) | Public registration always creates `passenger`. |
-| Login/logout/self password reset | ✅ | ✅ | ✅ |  |
-| View/update own profile | ✅ | ✅ | ✅ | Own profile only. |
-| **Passenger booking** |  |  |  |  |
+| Public registration | ✅ | ✅ (public flow creates passenger only) | ✅ (public flow creates passenger only) | Server forces `role=passenger`. |
+| Login/logout/password reset (self) | ✅ | ✅ | ✅ |  |
+| View/update own profile (safe fields) | ✅ | ✅ | ✅ | No role/status escalation. |
+| **Passenger booking flow** |  |  |  |  |
 | Search trains | ✅ | ✅ | ✅ |  |
 | View seat availability | ✅ | ✅ | ✅ |  |
-| Book seats (for self) | ✅ | ⚠️ | ⚠️ | Admin/super_admin may act as passenger only if explicitly allowed by product; default deny in admin APIs. |
-| Make payment for own booking | ✅ | ⚠️ | ⚠️ | Same as above. |
-| View own bookings | ✅ | ✅ | ✅ | Own only. |
-| Cancel own booking | ✅ | ✅ | ✅ | Own only; policy rules apply. |
-| Access own tickets | ✅ | ✅ | ✅ | Own only. |
-| View other users' bookings/tickets | ❌ | ⚠️ | ⚠️ | Admin/super_admin only via authorized admin workflows; audited. |
-| **Operations / catalog management** |  |  |  |  |
-| Manage trains | ❌ | ✅ | ✅ | CRUD/activate/deactivate. |
-| Manage stations | ❌ | ✅ | ✅ |  |
+| Hold/book seats for self | ✅ | ❌ (use passenger flow only if separate passenger account) | ❌ | MVP keeps admin actions in admin APIs; no role mixing. |
+| Pay for own booking | ✅ | ❌ | ❌ | Own passenger booking only. |
+| View own bookings/tickets | ✅ | ✅ | ✅ | Own only. |
+| Cancel own eligible booking | ✅ | ✅ | ✅ | Own only; eligibility rules apply. |
+| **Catalog / operations (admin APIs)** |  |  |  |  |
+| Manage stations | ❌ | ✅ | ✅ | CRUD/deactivate. |
 | Manage routes | ❌ | ✅ | ✅ |  |
-| Manage schedules | ❌ | ✅ | ✅ |  |
-| Manage bookings/operational records | ❌ | ✅ | ✅ | Includes operational handling; audited. |
-| View payment records | ❌ | ✅ | ✅ | Read-only unless refund workflow permitted. |
+| Manage trains | ❌ | ✅ | ✅ |  |
+| Manage schedules/service occurrences | ❌ | ✅ | ✅ | Future-versioning rules apply. |
+| View/search all bookings | ❌ | ✅ | ✅ | Audited where appropriate. |
+| Manage booking operations | ❌ | ✅ | ✅ | Cancel for ops reason, add notes, update allowed status fields. |
+| View payment records | ❌ | ✅ | ✅ | Read access. |
 | View refund records | ❌ | ✅ | ✅ |  |
-| Issue/manage refunds (operational) | ❌ | ⚠️ | ✅ | If enabled, admin requires explicit permission scope and audit; super_admin always allowed. |
-| **Passenger account management** |  |  |  |  |
-| View passenger accounts | ❌ | ✅ | ✅ | Restricted fields; no secrets. |
-| Manage passenger accounts (restricted) | ❌ | ⚠️ | ✅ | Admin allowed limited actions (e.g., activate/deactivate/reset support flags) per policy; cannot escalate roles. |
-| Create passenger account via admin support flow | ❌ | ⚠️ | ✅ | Optional; must still be role `passenger`. |
-| **Admin/super-admin management** |  |  |  |  |
-| Create admin accounts | ❌ | ❌ | ✅ | Created as `admin` (or promoted by super_admin flow). |
-| Update admin accounts | ❌ | ❌ | ✅ |  |
-| Deactivate admin accounts | ❌ | ❌ | ✅ | Audited. |
-| Assign admin role | ❌ | ❌ | ✅ | Audited. |
-| Revoke admin role | ❌ | ❌ | ✅ | Audited. |
-| Create/promote super_admin | ❌ | ❌ | ✅ | Highly restricted; audited; optional 2-person approval. |
-| Deactivate/demote super_admin | ❌ | ❌ | ⚠️ | Allowed only if not last active super_admin. |
-| **System** |  |  |  |  |
+| Update refund status (MVP manual processing) | ❌ | ✅ | ✅ | Audited; gateway-automated refund can replace later. |
+| **Passenger account support (restricted)** |  |  |  |  |
+| View passenger accounts | ❌ | ✅ | ✅ | No secrets/passwords/tokens. |
+| Activate/deactivate passenger account | ❌ | ✅ | ✅ | Audited; cannot act on admin/super_admin accounts. |
+| Reset passenger support flags/basic profile support fields | ❌ | ✅ | ✅ | Policy-limited fields only. |
+| Change any user's role | ❌ | ❌ | ✅ | Super admin only. |
+| Access/manage admin accounts | ❌ | ❌ | ✅ |  |
+| Access/manage super_admin accounts | ❌ | ❌ | ✅ | Last-active-super_admin protection applies. |
+| **System / super admin** |  |  |  |  |
+| Create admin account | ❌ | ❌ | ✅ |  |
+| Update/deactivate admin account | ❌ | ❌ | ✅ |  |
+| Assign/revoke admin role | ❌ | ❌ | ✅ |  |
 | Manage system settings | ❌ | ❌ | ✅ |  |
 | Access system-wide reports | ❌ | ❌ | ✅ |  |
-| View own audit entries (if exposed) | ❌ | ⚠️ | ✅ | Optional. |
-| View system audit logs | ❌ | ⚠️ | ✅ | Admin may see limited operational logs; super_admin full access. |
+| View audit logs | ❌ | ❌ | ✅ | MVP: super_admin only. |
 
 ## 3) Mandatory enforcement rules
-1. **Backend RBAC is authoritative.** Every API endpoint checks authenticated identity + role/permission server-side.
-2. **Frontend role checks are non-authoritative** (UX only).
-3. **No self-privilege escalation.** Role fields are ignored on public/self-service profile updates.
+1. **Backend RBAC is authoritative.** Every protected endpoint checks identity + role server-side.
+2. **Frontend checks are UX only.**
+3. **No self-privilege escalation.** Role/status/privileged fields ignored on self-service updates.
 4. **Public registration = passenger only.** Server forces `role=passenger`.
-5. **Admin cannot manage admins/super_admins or system settings.**
-6. **Super admin protection.** System rejects deactivation/demotion/removal that would leave zero active `super_admin`s.
-7. **Audit privileged actions.** Role changes, admin account lifecycle, system setting changes, refund/booking overrides, and sensitive record access are audit logged.
-8. **Object-level authorization.** Passengers can access only their own bookings/tickets/payments/profile.
+5. **Admin cannot manage admins/super_admins, roles, system settings, or system-wide reports.**
+6. **Super admin protection:** reject deactivation/demotion that would leave zero active `super_admin`s.
+7. **Object ownership:** passengers access only own bookings/tickets/payments/profile.
+8. **Audit privileged actions:** role/admin lifecycle changes, settings changes, booking overrides, refund status updates, passenger account status changes.
 
 ## 4) Resource-level rules
 
 | Resource | passenger | admin | super_admin |
 |---|---|---|---|
-| Own profile | read/update (safe fields) | read/update (safe fields) | read/update (safe fields) |
-| Other passenger profile | none | restricted read/manage per policy | restricted read/manage per policy |
-| Admin profile | none | no role/lifecycle control | full lifecycle/role control |
-| Own booking/ticket | full allowed actions | own only | own only |
-| Any booking/ticket | none | manage via admin workflow (audited) | manage via admin workflow (audited) |
-| Payment/refund records | own only | view/manage per policy | view/manage |
+| Own profile | read/update safe fields | read/update safe fields | read/update safe fields |
+| Passenger account | none | restricted support management | restricted support management |
+| Admin/super_admin account | none | none | manage (with safeguards) |
+| Own booking/ticket/payment | read/cancel own eligible booking | read own only | read own only |
+| Any booking/payment/refund record | none | read/manage via admin APIs (audited) | read/manage via admin APIs (audited) |
 | System settings | none | none | manage |
-| System-wide reports | none | none | access |
+| Audit logs / system-wide reports | none | none | read |
 
-## 5) Privileged actions requiring audit log
-- Admin account create/update/deactivate/reactivate.
-- Role assignment/revocation.
-- Super admin create/demote/deactivate attempts (including blocked attempts).
-- System setting changes.
-- Refund initiation/approval/execution.
-- Booking override/cancellation by staff.
-- Sensitive data export/report generation.
+## 5) MVP simplifications
+- No separate support/finance/operator roles.
+- No passenger self-service refund execution; refund is tracked as status (manual/admin workflow in MVP).
+- Admin and super_admin do not use admin accounts for passenger booking checkout in MVP.
 
-## 6) Conflicts with existing docs (to resolve)
-- `docs/railway-operations.md`, `docs/operations-workflows.md`, `docs/operations-api-proposal.md` currently reference extra roles (station operator, operations manager, support lead, finance ops, etc.). These must be mapped to the approved 3-role model or explicitly removed.
-- `README.md` / `docs/portfolio-presentation.md` mention "customer/admin/support/operator" as possible roles; update to exactly 3 roles.
+## 6) Unresolved decisions
+- Should admins be allowed to trigger gateway refund API (if automated) or only record refund status?
+- Exact passenger support fields editable by admin (name/phone lock? email verification reset?).

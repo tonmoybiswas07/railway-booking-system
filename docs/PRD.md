@@ -1,133 +1,153 @@
 # Product Requirements Document (PRD) — Railway Ticket Booking System
 
 ## Status
-- **Version:** 1.0 (draft, documentation baseline)
+- **Version:** 1.1 (business rules finalized for MVP planning)
 - **Date:** 2026-12-17
-- **Implementation status:** Not implemented (workspace contains documentation only)
+- **Implementation status:** Not implemented (documentation only)
 - **Approval:** Awaiting approval
 
 ## 1) Product summary
-The Railway Ticket Booking System is a web platform for passengers to search trains, view seat availability, book seats, pay, and manage their own tickets/bookings. It also provides privileged operational/administrative capabilities for railway staff.
+A simple-to-medium Railway Ticket Booking System where passengers can search train journeys, view segment-based seat availability, hold/book seats, pay, receive tickets, and manage their own bookings. Admin and Super Admin users manage operations and system access.
 
-## 2) Goals
-- Enable passengers to complete booking flows safely and clearly.
-- Protect booking/payment integrity (no double booking, no inconsistent payment state).
-- Provide controlled administrative operations with strict role-based access.
-- Support auditable privileged actions and operational traceability.
+## 2) MVP scope
 
-## 3) Non-goals (MVP)
+### In scope (MVP)
+- Passenger registration/login/profile (role: `passenger`).
+- Train/station/route/schedule management (admin/super_admin).
+- Train search by source, destination, journey date.
+- Segment-based seat availability display.
+- Seat selection (coach + seat), temporary hold, booking creation.
+- Payment initiation, server-side verification, webhook handling, failed-payment recovery.
+- Ticket generation with unique ticket reference + QR verification.
+- Passenger booking history, booking details, cancellation (eligible cases).
+- Admin booking lookup/management and restricted passenger-account management.
+- Super admin admin-account/role management, system settings, system-wide reports.
+- Audit logging for privileged actions.
+
+### Out of scope (MVP)
 - Real-time GPS train tracking.
-- Multi-currency pricing/conversion.
-- Loyalty/rewards.
-- Native mobile apps (PWA/responsive considered separately).
+- Dynamic pricing, loyalty points, coupons.
+- Multi-currency conversion.
+- Complex partial-segment rescheduling marketplace.
+- External rail feed integrations.
+- Enterprise approval chains/multi-tenant features.
 
-## 4) Roles (exactly 3)
-The system has **exactly three roles**. No other roles are permitted.
-
+## 3) Roles (exactly 3)
 1. **`passenger`**
 2. **`admin`**
 3. **`super_admin`**
 
-### Role principles
+### Role rules
 - Public registration always creates a `passenger` account.
-- Role changes are backend-controlled and auditable.
-- Users cannot self-assign privileged roles.
-- `super_admin` privileges are protected from regular `admin`.
+- Backend RBAC is authoritative; frontend checks are UX only.
+- Users cannot self-assign or self-escalate roles.
+- Only `super_admin` can create/update/deactivate admin accounts and assign/revoke admin roles.
+- `super_admin` privileges are protected from `admin`.
+- The last active `super_admin` cannot be deactivated/demoted.
 
-## 5) Permissions
+## 4) Finalized business rules
 
-### 5.1 Passenger
-- Search trains.
-- View availability.
-- Book seats.
-- Make payments.
-- View and cancel own bookings.
-- Access own tickets and profile.
+### 4.1 Train journey
+- **Stations:** master records with unique station code and name.
+- **Routes:** ordered list of station stops (minimum 2 stops). Each stop has sequence/order.
+- **Multiple stops:** a route may contain intermediate stops; trains serve stops in route order.
+- **Departure/arrival times:** stored per schedule stop. For each stop: arrival time (nullable for origin), departure time (nullable for final destination), day offset from journey start (0,1...) to support overnight journeys.
+- **Journey date:** the date the train departs from the origin station. Search uses journey date + source/destination segment.
+- **Schedule:** a train is assigned to a route with stop times and operating days. A schedule creates bookable service occurrences by journey date.
+- **Simple rule:** MVP supports one active schedule version per service; schedule edits create a new version for future occurrences. Existing bookings keep the schedule version snapshot they were booked against.
 
-**Restrictions:** cannot access other users' data; cannot access admin/super-admin endpoints.
+### 4.2 Seat booking
+- **Coach/seat model:** each service occurrence has coaches; each coach has seats with seat number and class (e.g., AC/Non-AC/Sleeper - configurable).
+- **Seat selection:** passenger selects specific coach + seat(s) for a chosen source-destination segment.
+- **Segment-based seat availability:** a seat is available for a requested segment only if it is not already booked/held for any overlapping segment on the same service occurrence.
+  - Overlap rule: segments overlap when `requestedFromOrder < existingToOrder` and `requestedToOrder > existingFromOrder`.
+- **Temporary seat hold:** when booking is initiated, selected seats are placed on hold for **10 minutes** (configurable setting) tied to the booking attempt.
+- **Hold expiration:** expired holds are released automatically by a worker/job (or on-access cleanup) and become available again. Expired unpaid booking becomes `expired`.
+- **Prevent double booking:**
+  - MongoDB transaction for hold/confirm operations.
+  - Unique seat-per-occurrence identity (`occurrenceId + coachCode + seatNumber`).
+  - Segment-overlap check inside transaction before confirming hold/booking.
+  - Conditional/atomic updates and idempotency key for booking creation.
+  - Conflicts return `409 Conflict`.
+- **Booking limits (simple):** max 6 seats per booking (configurable), max 1 active hold per passenger per occurrence.
 
-### 5.2 Admin
-- Manage trains, stations, routes and schedules.
-- Manage bookings and operational records.
-- View payment and refund records.
-- Manage passenger accounts with restricted permissions.
+### 4.3 Payment
+- **Payment initiation:** server creates a pending payment record and provider payment intent/order; client receives only safe provider checkout data.
+- **Server-side verification:** booking is confirmed only after server verifies payment with provider API/signature (never trust client-only success).
+- **Webhook handling:** provider webhooks are signature-verified, idempotent by provider event ID, and processed server-side.
+- **Failed payment recovery:**
+  - If payment fails/canceled: booking remains `pending_payment` until hold expires, then becomes `expired` and seats released.
+  - Passenger may retry payment while hold is active.
+  - Webhook/verification mismatch or unknown state moves payment to `pending_verification` for reconciliation; no double confirmation.
+- **No raw card data stored.**
 
-**Restrictions:**
-- Cannot create/update/deactivate admin accounts.
-- Cannot assign/revoke admin roles.
-- Cannot manage system settings.
-- Cannot access super-admin-only reports/actions.
-- Cannot grant themselves `super_admin`.
+### 4.4 Cancellation
+- **Eligibility (MVP simple rule):** passenger can cancel own booking only when booking status is `confirmed` and the service departure time is more than **2 hours** away (configurable).
+- **Admin/super_admin cancellation:** allowed for operational reasons (audited).
+- **Refund status:** `not_requested`, `requested`, `processing`, `refunded`, `failed`, `not_eligible`.
+- **MVP refund policy:** eligible passenger cancellation creates refund request with status `requested`; actual gateway refund execution may be manual/admin-processed in MVP but status transitions are tracked.
+- **Booking status transitions:**
+  - `pending_payment` -> `confirmed` (payment verified)
+  - `pending_payment` -> `expired` (hold/payment timeout)
+  - `pending_payment` -> `cancelled` (user cancels before payment, if allowed)
+  - `confirmed` -> `cancelled` (eligible cancellation)
+  - `cancelled` -> `refund_requested`/`refunded` (via refund status tracking; booking refundState tracked separately)
+  - invalid transitions are rejected server-side.
 
-### 5.3 Super Admin
-- All admin permissions.
-- Create, update and deactivate admin accounts.
-- Assign and revoke admin roles.
-- Manage system settings.
-- Access system-wide reports.
+### 4.5 Ticket
+- **Unique ticket reference:** generated on confirmed booking (e.g., `RTB-YYYYMMDD-XXXXXX`), unique in DB.
+- **QR verification:** QR contains signed/opaque ticket reference/token; verification endpoint validates ticket exists, is active, belongs to booking, and is not cancelled/expired.
+- **Ticket ownership validation:** passengers can access only their own tickets; admin/super_admin can verify/manage via authorized endpoints. QR verification returns minimal required info.
+- **Ticket issuance:** one ticket record per confirmed booking (MVP).
 
-**Safeguards:**
-- Cannot be demoted/deactivated if they are the last active `super_admin`.
-- Privileged actions are audit logged.
+### 4.6 Admin operations
+- **Train and schedule management:** admin/super_admin can create/update/deactivate trains, stations, routes, schedules, and service occurrences.
+- **Booking management:** admin/super_admin can view/search bookings, view booking details, cancel for operational reasons, and record refund status updates.
+- **User management permissions:**
+  - `admin`: can view passenger accounts and perform restricted actions (activate/deactivate passenger account, view support info). Cannot change roles, cannot manage admin/super_admin accounts.
+  - `super_admin`: all admin permissions; can create/update/deactivate admin accounts, assign/revoke admin role, manage system settings, access system-wide reports.
+- **Audit:** all privileged actions are audit logged.
 
-## 6) Core user journeys
+## 5) Functional requirements (MVP)
+- Auth: register/login/logout/password reset; secure password hashing; server-side RBAC.
+- Search: by source station, destination station, journey date.
+- Availability: show available seats by coach/seat for selected segment.
+- Booking: hold -> pay -> confirm; idempotent booking creation.
+- Payment: server-side initiation/verification/webhook/idempotent processing.
+- Ticket: unique reference + QR verification + ownership checks.
+- Admin: catalog/schedule/booking management; restricted passenger support.
+- Super admin: admin lifecycle/role management, settings, reports.
 
-### Passenger
-1. Register/login as passenger.
-2. Search trains by route/date.
-3. View seat availability.
-4. Book seat(s) and pay.
-5. View ticket/booking history.
-6. Cancel own booking (policy permitting).
+## 6) Non-functional requirements
+- **Security:** RBAC, input validation, rate limiting, CORS/CSRF as per auth choice, audit logs.
+- **Integrity:** MongoDB replica-set transactions, unique indexes, idempotency keys.
+- **Reliability:** webhook retries safe; hold expiry job; backups.
+- **Performance:** indexed search/availability/booking queries.
+- **Usability:** responsive UI, WCAG 2.2 AA target, English/Bengali planned.
+- **Observability:** structured logs, error monitoring, health checks.
 
-### Admin
-1. Login (admin account created by super_admin).
-2. Manage trains/stations/routes/schedules.
-3. Manage bookings/operational records.
-4. View payment/refund records.
-5. Assist/manage passenger accounts within restricted permissions.
+## 7) Assumptions
+- Single currency per deployment (configurable, no conversion).
+- One train service occurrence is identified by train + route/schedule + journey date.
+- Seat inventory is pre-generated per service occurrence.
+- Payment gateway provides server API + signed webhooks + sandbox mode.
+- Email/SMS delivery is optional in MVP; in-app status is primary.
+- QR verification can be a server-side verification endpoint (no offline cryptographic verification required for MVP).
 
-### Super Admin
-1. Login.
-2. Perform all admin functions.
-3. Create/update/deactivate admin accounts.
-4. Assign/revoke admin roles.
-5. Manage system settings.
-6. View system-wide reports.
+## 8) Unresolved decisions (need approval)
+1. **Payment gateway and currency/market** (e.g., SSLCommerz/bKash gateway/Stripe/Razorpay; BDT/INR/USD).
+2. **Auth mechanism**: secure cookie session (recommended) vs JWT+refresh.
+3. **Refund execution in MVP**: manual admin-recorded vs gateway-automated refund.
+4. **Cancellation window**: 2 hours default OK? any fee/refund percentage?
+5. **Seat hold duration**: 10 minutes default OK?
+6. **Seat classes and coach layout** source (admin-configured templates or fixed seed).
+7. **Schedule edit policy**: future-occurrences-only versioning vs editable until first booking.
+8. **QR format**: signed token vs opaque reference looked up server-side.
 
-## 7) Functional requirements
-- **Auth:** secure registration/login/logout/password reset; backend RBAC enforcement.
-- **Booking:** atomic seat reservation/booking; no double booking.
-- **Payments:** server-side verification; webhook signature verification; idempotent processing; no raw card storage.
-- **Tickets:** digital ticket for own booking; QR verification flow (design).
-- **Admin ops:** CRUD/management workflows for operational entities.
-- **Audit:** immutable audit records for privileged actions.
-
-## 8) Non-functional requirements
-- Security: RBAC, validation, rate limiting, CSRF/CORS protections, secret management.
-- Reliability: MongoDB Atlas replica set transactions, idempotent handlers, backups/DR.
-- Performance: indexed search/booking queries, serverless-safe connection handling.
-- Accessibility/i18n: WCAG 2.2 AA target; English/Bengali planned.
-- Observability: structured logs, Sentry, health checks, alerts.
-
-## 9) Acceptance criteria (high level)
-- Exactly 3 roles exist and are enforced server-side.
-- Public registration cannot create admin/super_admin.
-- Admin cannot manage admin roles/accounts or system settings.
-- Super admin can manage admin accounts/roles/settings/system-wide reports.
-- Last active super_admin cannot be removed.
-- Privileged actions appear in audit logs.
-- Passengers can only access own bookings/tickets/profile.
-
-## 10) Dependencies / open decisions
-- Auth mechanism (JWT/session/cookie) finalization.
-- Payment provider selection.
-- Passenger account restriction scope for admins (exact allowed actions).
-- Booking cancellation/refund policy.
-
-## 11) Related docs
-- `docs/authentication.md`
+## 9) Related docs
 - `docs/permission-matrix.md`
+- `docs/authentication.md`
 - `docs/database-design.md`
 - `docs/api-contracts.md`
 - `docs/08-system-architecture.md`
+- `docs/PRE_CODING_AUDIT.md`

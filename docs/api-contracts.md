@@ -2,124 +2,112 @@
 
 ## Status
 - **Date:** 2026-12-17
+- **Version:** 1.1 (MVP business rules aligned)
 - **Type:** Proposed contract baseline (no implementation)
-- **Auth:** Server-side JWT/session auth (final mechanism TBD) + RBAC
 - **Roles (exactly 3):** `passenger`, `admin`, `super_admin`
 - **Approval:** Awaiting approval
 
 ## 1) Global conventions
 - Base: `/api/v1`
-- JSON requests/responses.
-- HTTPS only in production.
+- JSON requests/responses; HTTPS in production.
 - Server-side authentication and RBAC on every protected endpoint.
-- Frontend role checks are UX only; never trusted.
-- Public registration always creates `passenger`.
-- Mutating endpoints support `Idempotency-Key` where specified.
-- Standard errors: `400`, `401`, `403`, `404`, `409`, `422`, `429`, `500`.
+- Public registration always creates `passenger` (server ignores `role`).
+- Idempotency: `Idempotency-Key` header required for booking creation, payment initiation, webhook processing, and refund status mutations.
+- Errors: `400`, `401`, `403`, `404`, `409`, `422`, `429`, `500`.
 
-### Standard error shape
 ```json
-{ "error": { "code": "FORBIDDEN", "message": "Access denied", "requestId": "..." } }
+{ "error": { "code": "SEAT_CONFLICT", "message": "Selected seat is no longer available", "requestId": "..." } }
 ```
 
-## 2) Authentication
+## 2) Auth
 
-| Method | Endpoint | Auth | Role | Description |
-|---|---|---|---|---|
-| POST | `/auth/register` | Public | N/A | Register new account. Server forces `role=passenger`. |
-| POST | `/auth/login` | Public | N/A | Login. |
-| POST | `/auth/logout` | Authenticated | all | Logout/invalidate session/token. |
-| POST | `/auth/refresh` | Refresh token/session | all | Refresh access token. |
-| POST | `/auth/password/forgot` | Public | N/A | Start reset flow (generic response). |
-| POST | `/auth/password/reset` | Public/reset token | N/A | Complete reset. |
-| GET | `/auth/me` | Authenticated | all | Current user profile/role. |
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| POST | `/auth/register` | Public | Register passenger (`role` forced to passenger) |
+| POST | `/auth/login` | Public | Login |
+| POST | `/auth/logout` | Authenticated | Logout/revoke session |
+| GET | `/auth/me` | Authenticated | Current user |
 
-**Register request (example):**
-```json
-{ "name":"...", "email":"...", "phone":"...", "password":"..." }
-```
-**Server behavior:** ignores any `role` field if supplied.
-
-## 3) Passenger/self-service (authenticated)
+## 3) Passenger APIs
 
 | Method | Endpoint | Role | Description |
 |---|---|---|---|
 | GET | `/users/me` | all | Own profile |
-| PATCH | `/users/me` | all | Update own safe profile fields (no role/status escalation) |
-| GET | `/trains/search` | passenger/admin/super_admin | Search trains |
-| GET | `/schedules/:id/availability` | passenger/admin/super_admin | Seat availability |
-| POST | `/bookings` | passenger (default) | Create booking (idempotent). |
-| GET | `/bookings/me` | passenger/admin/super_admin | Own bookings |
-| GET | `/bookings/:id` | owner or admin/super_admin via admin path | Own booking detail |
-| POST | `/bookings/:id/cancel` | owner (or admin workflow) | Cancel own booking (policy-based) |
-| POST | `/payments/initiate` | owner | Initiate payment for own booking (server-side) |
-| POST | `/payments/webhook/:provider` | provider signature | Webhook verification/idempotent processing |
-| GET | `/tickets/me` | passenger/admin/super_admin | Own tickets |
-| GET | `/tickets/:id` | owner or admin/super_admin | Own ticket |
+| PATCH | `/users/me` | all | Update safe own-profile fields |
+| GET | `/trains/search?fromStationId=&toStationId=&journeyDate=` | all | Search trains for segment/date |
+| GET | `/occurrences/:id/availability?fromStationId=&toStationId=` | all | Segment-based seat availability |
+| POST | `/bookings` | passenger | Create booking + temporary seat hold (idempotent) |
+| GET | `/bookings/me` | all | Own bookings |
+| GET | `/bookings/:id` | owner | Own booking detail (ownership enforced) |
+| POST | `/bookings/:id/cancel` | owner | Cancel own eligible booking |
+| POST | `/payments/initiate` | passenger/owner | Start payment for pending booking (idempotent, server-side) |
+| GET | `/tickets/me` | all | Own tickets |
+| GET | `/tickets/:id` | owner | Own ticket detail |
+| POST | `/tickets/verify` | admin/super_admin (or verified checker role in future) | Verify QR/ticket reference |
 
-## 4) Admin operations (admin, super_admin)
-
-| Method | Endpoint | Role | Description |
-|---|---|---|---|
-| POST/GET/PATCH | `/admin/trains` | admin, super_admin | Manage trains |
-| POST/GET/PATCH | `/admin/stations` | admin, super_admin | Manage stations |
-| POST/GET/PATCH | `/admin/routes` | admin, super_admin | Manage routes |
-| POST/GET/PATCH | `/admin/schedules` | admin, super_admin | Manage schedules |
-| GET/PATCH | `/admin/bookings` | admin, super_admin | Manage bookings/operational records |
-| GET | `/admin/payments` | admin, super_admin | View payment records |
-| GET | `/admin/refunds` | admin, super_admin | View refund records |
-| POST | `/admin/refunds` | admin (restricted policy) / super_admin | Create/process refund workflow (audited, idempotent) |
-| GET | `/admin/passengers` | admin, super_admin | View passenger accounts |
-| PATCH | `/admin/passengers/:id` | admin (restricted), super_admin | Restricted passenger account management (no role escalation) |
-
-**Admin passenger-management restriction (server-enforced):**
-- Admin may perform approved support actions only (e.g., activate/deactivate passenger, update support notes/status fields defined by policy).
-- Admin cannot change any user's role.
-- Admin cannot access/manage admin or super_admin accounts.
-
-## 5) Super-admin-only endpoints
-
-| Method | Endpoint | Role | Description |
-|---|---|---|---|
-| POST | `/admin/users/admins` | super_admin | Create admin account (role=`admin`) |
-| GET | `/admin/users/admins` | super_admin | List admin/super_admin accounts |
-| PATCH | `/admin/users/admins/:id` | super_admin | Update/deactivate admin account |
-| POST | `/admin/users/admins/:id/role` | super_admin | Assign/revoke admin role (allowed transitions only) |
-| GET | `/admin/settings` | super_admin | View system settings |
-| PATCH | `/admin/settings/:key` | super_admin | Update system setting |
-| GET | `/admin/reports/*` | super_admin | System-wide reports |
-| GET | `/admin/audit-logs` | super_admin (or limited admin read per policy) | Audit log access |
-
-### Role management contract
+### Booking create request
 ```json
-{ "role": "admin" }
+{
+  "occurrenceId": "...",
+  "fromStationId": "...",
+  "toStationId": "...",
+  "seats": [{"coachCode":"A1","seatNumber":"12"}],
+  "passengerName": "...",
+  "passengerPhone": "..."
+}
 ```
-Allowed role targets via this endpoint: `admin` or `passenger` (demotion) only as policy allows. `super_admin` assignment requires explicit separate, highly restricted flow (if enabled) and is audited.
+**Server rules:** validates segment order, checks overlap availability in transaction, creates `pending_payment` booking + `held` seats with 10-minute expiry (configurable), returns 409 on conflict.
 
-**Server protections:**
-- Reject if actor is not `super_admin`.
-- Reject if target is last active `super_admin` and action would deactivate/demote/remove it.
-- Reject self-deactivation/demotion when it would remove last active super_admin.
-- Record audit event for attempt/success/failure.
-
-## 6) Authorization rules (must implement server-side)
-- Resolve user identity from validated token/session.
-- Load current role/status from DB (or trusted signed claims + server-side revocation check).
-- Check endpoint permission + object ownership.
-- Deny by default.
-- Log privileged actions to audit log.
-
-## 7) Payment/webhook contract notes
-- Payment initiation and verification are server-side only.
-- Webhook endpoint verifies provider signature using raw body and secret.
-- Webhook processing is idempotent by provider event ID.
-- Amount/currency/booking ID must match internal records before state transition.
-
-## 8) Observability/health
+### Payment webhook
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| GET | `/health` | Public/internal | Liveness |
-| GET | `/health/ready` | Internal/protected | Readiness (DB/Redis checks) |
+| POST | `/payments/webhook/:provider` | Provider signature | Verify signature, dedupe event ID, verify payment server-side, transition booking/payment atomically |
 
-## 9) Conflicts with existing proposals
-- `docs/operations-api-proposal.md` currently defines granular roles (station operator, ops manager, etc.). It must be mapped to exactly 3 roles (`admin`/`super_admin` for ops endpoints; `passenger` for public). This is a required consistency fix before implementation.
+## 4) Admin APIs (admin, super_admin)
+
+| Method | Endpoint | Role | Description |
+|---|---|---|---|
+| CRUD | `/admin/stations` | admin, super_admin | Station management |
+| CRUD | `/admin/routes` | admin, super_admin | Route management |
+| CRUD | `/admin/trains` | admin, super_admin | Train management |
+| CRUD | `/admin/schedules` | admin, super_admin | Schedule/occurrence management |
+| GET/PATCH | `/admin/bookings` | admin, super_admin | Booking lookup/ops actions |
+| GET | `/admin/payments` | admin, super_admin | Payment records |
+| GET/PATCH | `/admin/refunds` | admin, super_admin | Refund status tracking (MVP manual flow; audited) |
+| GET/PATCH | `/admin/passengers/:id` | admin, super_admin | Restricted passenger support actions |
+
+## 5) Super-admin APIs (super_admin only)
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST/GET/PATCH | `/admin/admin-users` | Create/update/deactivate admin accounts |
+| POST | `/admin/admin-users/:id/role` | Assign/revoke admin role (audited) |
+| GET/PATCH | `/admin/settings` | System settings |
+| GET | `/admin/reports/*` | System-wide reports |
+| GET | `/admin/audit-logs` | Audit logs |
+
+**Server protections:** reject non-super_admin; reject self-role escalation; reject last-active-super_admin deactivation/demotion.
+
+## 6) State transitions (server-enforced)
+
+### Booking
+- `pending_payment` -> `confirmed` (verified payment)
+- `pending_payment` -> `expired` (hold timeout)
+- `pending_payment` -> `cancelled` (user cancels before payment / admin ops)
+- `confirmed` -> `cancelled` (eligible cancellation/ops; audited)
+
+### Payment
+- `initiated` -> `pending_verification` -> `paid`/`failed`
+- `initiated` -> `failed`/`cancelled`
+- `paid` -> `refunded` (if refund completed)
+
+### Refund status (booking-level)
+- `not_requested` -> `requested` -> `processing` -> `refunded`/`failed`
+- `not_requested` -> `not_eligible`
+
+## 7) Security/consistency rules
+- Ownership check for all passenger booking/ticket/payment reads.
+- Signature verification for webhooks.
+- Idempotent processing for booking/payment/webhook/refund updates.
+- No raw card data stored; server-side payment verification only.
+- Audit logs for privileged/admin/super-admin actions.
