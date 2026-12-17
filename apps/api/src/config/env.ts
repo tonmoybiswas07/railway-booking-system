@@ -13,6 +13,11 @@ const envSchema = z.object({
   AUTH_SECRET: z.string().min(16).default("dev-only-change-this-secret"),
   SESSION_COOKIE_NAME: z.string().min(1).default("rt_session"),
   SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(30).default(7),
+  PAYMENT_PROVIDER: z.enum(["sslcommerz", "test"]).default("test"),
+  PAYMENT_WEBHOOK_SECRET: z.string().min(16).default("dev-payment-webhook-secret"),
+  SSLCOMMERZ_STORE_ID: z.string().optional(),
+  SSLCOMMERZ_STORE_PASSWORD: z.string().optional(),
+  SSLCOMMERZ_SANDBOX: z.coerce.boolean().default(true),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -30,6 +35,11 @@ export const env: Env = envSchema.parse({
   AUTH_SECRET: process.env.AUTH_SECRET,
   SESSION_COOKIE_NAME: process.env.SESSION_COOKIE_NAME,
   SESSION_TTL_DAYS: process.env.SESSION_TTL_DAYS,
+  PAYMENT_PROVIDER: process.env.PAYMENT_PROVIDER,
+  PAYMENT_WEBHOOK_SECRET: process.env.PAYMENT_WEBHOOK_SECRET,
+  SSLCOMMERZ_STORE_ID: process.env.SSLCOMMERZ_STORE_ID,
+  SSLCOMMERZ_STORE_PASSWORD: process.env.SSLCOMMERZ_STORE_PASSWORD,
+  SSLCOMMERZ_SANDBOX: process.env.SSLCOMMERZ_SANDBOX,
 });
 
 export const corsOrigins = env.CORS_ALLOWED_ORIGINS.split(",")
