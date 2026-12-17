@@ -10,6 +10,11 @@ import { errorHandler } from "./middlewares/error-handler";
 import { healthRouter } from "./routes/health.routes";
 import { authRouter } from "./modules/auth/auth.routes";
 import { adminUsersRouter, usersRouter } from "./modules/users/user.routes";
+import { stationsRouter, adminStationsRouter } from "./modules/stations/station.routes";
+import { adminTrainsRouter } from "./modules/trains/train.routes";
+import { adminRoutesRouter } from "./modules/routes/route.routes";
+import { adminSchedulesRouter } from "./modules/schedules/schedule.routes";
+import { adminOccurrencesRouter } from "./modules/schedules/occurrence.routes";
 
 export const app = express();
 
@@ -46,7 +51,13 @@ app.get("/", (_req, res) => {
 app.use("/api/v1", healthRouter);
 app.use("/api/v1/auth", authRouter);
 app.use("/api/v1/users", usersRouter);
+app.use("/api/v1/stations", stationsRouter);
 app.use("/api/v1/admin/users", adminUsersRouter);
+app.use("/api/v1/admin/stations", adminStationsRouter);
+app.use("/api/v1/admin/trains", adminTrainsRouter);
+app.use("/api/v1/admin/routes", adminRoutesRouter);
+app.use("/api/v1/admin/schedules", adminSchedulesRouter);
+app.use("/api/v1/admin/occurrences", adminOccurrencesRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
