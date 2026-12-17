@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { AuthProvider } from "@/components/auth-provider";
+import { SiteNav } from "@/components/site-nav";
 
 export const metadata: Metadata = {
   title: "Railway Ticket System",
-  description: "Railway ticket booking system foundation",
+  description: "Railway ticket booking system",
 };
 
 export default function RootLayout({
@@ -13,7 +15,12 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <AuthProvider>
+          <SiteNav />
+          {children}
+        </AuthProvider>
+      </body>
     </html>
   );
 }

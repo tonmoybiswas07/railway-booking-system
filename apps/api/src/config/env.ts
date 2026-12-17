@@ -10,6 +10,9 @@ const envSchema = z.object({
   MONGODB_DB_NAME: z.string().min(1).default("railway_ticket_local"),
   CORS_ALLOWED_ORIGINS: z.string().default("http://localhost:3000"),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+  AUTH_SECRET: z.string().min(16).default("dev-only-change-this-secret"),
+  SESSION_COOKIE_NAME: z.string().min(1).default("rt_session"),
+  SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(30).default(7),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -24,6 +27,9 @@ export const env: Env = envSchema.parse({
   MONGODB_DB_NAME: process.env.MONGODB_DB_NAME,
   CORS_ALLOWED_ORIGINS: process.env.CORS_ALLOWED_ORIGINS,
   LOG_LEVEL: process.env.LOG_LEVEL,
+  AUTH_SECRET: process.env.AUTH_SECRET,
+  SESSION_COOKIE_NAME: process.env.SESSION_COOKIE_NAME,
+  SESSION_TTL_DAYS: process.env.SESSION_TTL_DAYS,
 });
 
 export const corsOrigins = env.CORS_ALLOWED_ORIGINS.split(",")

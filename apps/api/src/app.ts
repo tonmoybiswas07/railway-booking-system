@@ -1,11 +1,15 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import cookieParser from "cookie-parser";
+import rateLimit from "express-rate-limit";
 import { corsOrigins } from "./config/env";
 import { requestId } from "./middlewares/request-id";
 import { notFoundHandler } from "./middlewares/not-found";
 import { errorHandler } from "./middlewares/error-handler";
 import { healthRouter } from "./routes/health.routes";
+import { authRouter } from "./modules/auth/auth.routes";
+import { adminUsersRouter, usersRouter } from "./modules/users/user.routes";
 
 export const app = express();
 
@@ -18,7 +22,17 @@ app.use(
   }),
 );
 app.use(express.json({ limit: "1mb" }));
+app.use(cookieParser());
 app.use(requestId);
+
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: { code: "RATE_LIMITED", message: "Too many requests, try again later." } },
+});
+app.use("/api/", apiLimiter);
 
 app.get("/", (_req, res) => {
   res.status(200).json({
@@ -30,6 +44,9 @@ app.get("/", (_req, res) => {
 });
 
 app.use("/api/v1", healthRouter);
+app.use("/api/v1/auth", authRouter);
+app.use("/api/v1/users", usersRouter);
+app.use("/api/v1/admin/users", adminUsersRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
