@@ -193,3 +193,200 @@ Critical checks failed because the Railway Ticket Booking System is not implemen
 6. No staging URL/test credentials provided.
 7. Critical MVP security/correctness controls still unimplemented (booking idempotency/transactions, webhook verification, auth/RBAC, validation/rate limiting).
 
+
+---
+
+## Disaster Recovery Drill (Staging) — 2026-12-17
+- **Requested:** Controlled DR drill using isolated staging infrastructure (backup, restore, verify data/indexes/consistency, test connectivity, measure recovery time, compare RPO/RTO).
+- **Result:** **NOT EXECUTED (BLOCKED)**
+- **Report:** `docs/recovery-drill-report.md`
+
+### Evidence
+- No staging/Atlas/MongoDB/Redis/Vercel/payment environment variables present.
+- `mongosh` not found; Atlas CLI not found.
+- No isolated staging restore target, no backup access, no deployed staging app.
+- No production data accessed/overwritten. No real payments/refunds triggered.
+
+### Check results
+| Check | Result |
+|---|---|
+| Verified backup created | FAIL (Blocked) |
+| Restore into isolated DB | FAIL (Blocked) |
+| Users/trains/schedules/bookings/payments verified | FAIL (Blocked) |
+| Indexes/constraints verified | FAIL (Blocked) |
+| Booking/payment consistency verified | FAIL (Blocked) |
+| App connectivity to restored DB tested | FAIL (Blocked) |
+| Actual recovery time measured | FAIL (Blocked) |
+| RPO/RTO compared against targets | FAIL (Blocked) |
+
+### RPO/RTO
+- Approved targets: RPO <= 5 min (PITR) / <= 24h snapshot-only fallback; RTO <= 4 hours.
+- Actuals: not measurable. **RPO/RTO not validated.**
+
+### Unresolved risks
+- DR capability unproven; restore not tested.
+- No staging restore environment/credentials.
+- Booking/payment consistency and index integrity after restore unknown.
+- App/worker cutover to restored DB untested.
+- Redis/worker/payment-provider reconciliation untested.
+
+
+---
+
+## Observability Implementation Attempt — 2026-12-17
+- **Requested:** Implement approved observability strategy (logging, Sentry/error monitoring, health/readiness, booking instrumentation, webhook monitoring, DB visibility, alerts/dashboards, redaction, tests) and run type checks/lint/tests.
+- **Result:** **NOT IMPLEMENTED (BLOCKED — no application codebase)**
+
+### Evidence
+- Workspace contains documentation and k6 templates only; no Next.js/Express/TypeScript application code.
+- No `package.json`, `tsconfig.json`, lint config, test runner, or source modules to instrument.
+- No Sentry/OTel/log-drain configuration can be safely added without an application and approved secrets.
+
+### Requested tasks status
+| Task | Status | Notes |
+|---|---|---|
+| Structured logging | Not implemented | No API/worker/frontend code to instrument. |
+| Error monitoring integration | Not implemented | No app; no approved DSN/secret config. |
+| API health/readiness checks | Not implemented | No Express API routes/serverless handlers exist. |
+| Booking workflow instrumentation | Not implemented | No booking workflow code exists. |
+| Payment webhook failure monitoring | Not implemented | No webhook handler exists. |
+| DB performance visibility | Not implemented | No DB client/app integration; Atlas not provisioned. |
+| Alerts/dashboards configured | Not implemented | No monitoring accounts/tooling access; no runtime telemetry. |
+| Sensitive data redaction | Not implemented in code | Strategy documented; no logger/Sentry code to enforce. |
+| Tests for logging/monitoring integrations | Not implemented | No test framework/app code. |
+
+### Checks
+- Type check: **Not run** (no TS project).
+- Lint: **Not run** (no lint config/project).
+- Relevant tests: **Not run** (no tests/project).
+
+### Remaining gaps
+- Entire application implementation is missing (frontend/API/worker/data layer).
+- No observability SDK/config/code (Sentry/OTel/logger/redaction middleware).
+- No health/readiness endpoints or booking/webhook instrumentation.
+- No monitoring accounts, dashboards, alert rules, or on-call wiring.
+- No secrets manager/env wiring for DSNs/log drains (must not be committed).
+- No tests validating redaction, log structure, or monitoring failure isolation.
+
+
+---
+
+## Accessibility & Internationalization Implementation Attempt — 2026-12-17
+- **Requested:** Implement approved accessibility/i18n plan (translation framework, en/bn catalogs, replace hardcoded strings, locale date/currency formatting, keyboard/focus, accessible forms/errors, screen reader support, contrast/semantic fixes, automated a11y tests, verify both locales across passenger/admin workflows) and run type checks/lint/tests.
+- **Result:** **NOT IMPLEMENTED (BLOCKED — no application/UI codebase)**
+
+### Evidence
+- Workspace contains documentation and k6 templates only.
+- No Next.js/frontend source, components, routes, forms, seat-selection UI, or admin UI exists.
+- No `package.json`/TS/lint/test configuration exists.
+
+### Requested tasks status
+| Task | Status | Notes |
+|---|---|---|
+| Configure translation framework | Not implemented | No Next.js app to configure (`next-intl`/i18n routing). |
+| Add English and Bengali translations | Not implemented | No UI/message catalogs/components. |
+| Replace hardcoded UI strings | Not implemented | No UI code; hardcoded strings cannot be audited/replaced. |
+| Locale-aware date/currency formatting | Not implemented | No formatting utilities/UI integration. |
+| Keyboard navigation/focus states | Not implemented | No UI components. |
+| Accessible form labels/errors | Not implemented | No forms. |
+| Screen reader support improvements | Not implemented | No UI semantics/live regions/components. |
+| Contrast/semantic HTML fixes | Not implemented | No UI/styles to fix. |
+| Automated accessibility tests | Not implemented | No test framework/app. |
+| Verify both locales across passenger/admin workflows | Not implemented | No passenger/admin workflows exist. |
+
+### Checks
+- Type check: **Not run** (no TS project).
+- Lint: **Not run** (no lint config/project).
+- Relevant tests: **Not run** (no tests/project).
+
+### Remaining accessibility/i18n issues (all unresolved)
+- WCAG 2.2 AA compliance not implemented or verifiable.
+- No keyboard-accessible flows (search, seat selection, booking, cancellation, admin).
+- No screen reader semantics/live regions.
+- No accessible seat-selection component/list alternative.
+- No form labels/error summaries/autocomplete patterns.
+- No verified contrast/focus indicators.
+- No responsive/a11y verification.
+- No i18n framework, locale routing, or `en`/`bn` message catalogs.
+- No locale-aware date/time/currency formatting in UI.
+- No multilingual station/content model implemented.
+- No automated a11y/i18n regression tests.
+
+
+---
+
+## Railway Operations Module Implementation Attempt — 2026-12-17
+- **Requested:** Implement approved railway operations module (delay updates, cancellations, platform assignment, schedule changes, route disruptions, affected passenger identification, notifications, rescheduling/refund workflow integration, operational audit history) with server-side admin permissions, booking/payment integrity, idempotency, passenger notifications, no silent confirmed-journey changes, and unit/integration tests.
+- **Result:** **NOT IMPLEMENTED (BLOCKED — no application codebase)**
+
+### Evidence
+- Workspace contains documentation and k6 performance templates only.
+- No Next.js/Express/Mongoose/TypeScript source code exists.
+- No `package.json`, TypeScript config, lint config, or test framework exists.
+- No implemented API contracts/routes/models to extend safely.
+
+### Requested feature status
+| Feature | Status |
+|---|---|
+| Train delay updates | Not implemented |
+| Train cancellation | Not implemented |
+| Platform assignment | Not implemented |
+| Schedule change management | Not implemented |
+| Route disruption records | Not implemented |
+| Affected passenger identification | Not implemented |
+| Passenger notifications | Not implemented |
+| Rescheduling and refund workflow integration | Not implemented |
+| Complete operational audit history | Not implemented |
+| Server-side admin permissions enforcement | Not implemented |
+| Idempotent operations | Not implemented |
+| Unit/integration tests | Not implemented |
+
+### Checks
+- Type check: **Not run** (no TS project).
+- Lint: **Not run** (no lint config/project).
+- Relevant tests: **Not run** (no test framework/project).
+
+### Remaining risks
+- No operational module exists; all requested functionality is unimplemented.
+- Booking/payment integrity protections are not implemented in code.
+- No RBAC, idempotency, audit logging, or notification delivery safeguards exist.
+- No tests covering disruption/refund/reschedule workflows.
+- Implementing without an existing codebase would require unapproved scaffolding and API/DB assumptions.
+
+
+---
+
+## Fraud & Abuse Prevention Implementation Attempt — 2026-12-17
+- **Requested:** Implement approved fraud/abuse prevention strategy (API rate limiting, suspicious booking detection, seat-hold protection, suspicious activity logging, configurable risk rules, admin investigation views, manual review/appeal, abuse-scenario tests) with server-side permissions, minimal PII, justified blocking policy, and booking/payment integrity preserved.
+- **Result:** **NOT IMPLEMENTED (BLOCKED — no application codebase)**
+
+### Evidence
+- Workspace contains documentation and k6 templates only.
+- No API/auth/admin/booking/payment code exists.
+- No DB models, Redis integration, logging pipeline, or test framework exists.
+
+### Requested tasks status
+| Task | Status |
+|---|---|
+| API rate limiting | Not implemented |
+| Repeated suspicious booking attempt detection | Not implemented |
+| Temporary seat-hold protection | Not implemented |
+| Suspicious activity logging | Not implemented |
+| Configurable risk rules | Not implemented |
+| Admin investigation views | Not implemented |
+| Manual review and appeal support | Not implemented |
+| Abuse-scenario tests | Not implemented |
+
+### Checks
+- Security tests: **Not run** (no project/tests).
+- Integration tests: **Not run** (no project/tests).
+- Regression tests: **Not run** (no project/tests).
+
+### Remaining risks
+- No runtime fraud/abuse controls exist (bot/rate-limit/hold-abuse/payment anomaly protections unimplemented).
+- No server-side enforcement points for risk rules or admin permissions.
+- No suspicious-activity audit logging or redaction in code.
+- No admin investigation/review/appeal workflow.
+- No tests for false positives, idempotency, webhook fraud signals, or booking/payment integrity under abuse.
+- Provisional thresholds remain uncalibrated (no traffic data).
+

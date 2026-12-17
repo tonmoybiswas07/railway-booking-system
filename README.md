@@ -21,7 +21,7 @@ This repository currently provides the approved planning artifacts for that syst
 The following areas are part of the **documented target scope**. They are **not verified as implemented** in this workspace:
 
 - User registration and login (auth model to be implemented)
-- Role-based access control (customer/admin/operations roles to be defined and enforced)
+- Role-based access control (exactly 3 roles: `passenger`, `admin`, `super_admin`)
 - Train search
 - Seat availability
 - Booking and cancellation
