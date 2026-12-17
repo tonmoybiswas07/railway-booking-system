@@ -18,6 +18,9 @@ export function SiteNav() {
           {!loading && user && (
             <Link href="/dashboard" className="hover:text-coral-600">Dashboard</Link>
           )}
+          {!loading && user && (
+            <Link href="/bookings" className="hover:text-coral-600">My bookings</Link>
+          )}
           {!loading && user && (user.role === "admin" || user.role === "super_admin") && (
             <Link href="/admin" className="hover:text-coral-600">Admin</Link>
           )}
