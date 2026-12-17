@@ -1,0 +1,14 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  margin: 0;
+  background: #faf7f2;
+  color: #0f1e36;
+  font-family: system-ui, -apple-system, sans-serif;
+}

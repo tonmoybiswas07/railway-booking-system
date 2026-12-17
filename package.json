@@ -1,0 +1,25 @@
+{
+  "name": "railway-ticket-system",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @railway/api & npm run dev -w @railway/web",
+    "dev:web": "npm run dev -w @railway/web",
+    "dev:api": "npm run dev -w @railway/api",
+    "build": "npm run build -w @railway/shared && npm run build -w @railway/api && npm run build -w @railway/web",
+    "build:web": "npm run build -w @railway/web",
+    "build:api": "npm run build -w @railway/api",
+    "lint": "npm run lint -w @railway/shared && npm run lint -w @railway/api && npm run lint -w @railway/web",
+    "typecheck": "npm run typecheck -w @railway/shared && npm run typecheck -w @railway/api && npm run typecheck -w @railway/web",
+    "format": "prettier --check .",
+    "format:write": "prettier --write ."
+  },
+  "devDependencies": {
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.2"
+  }
+}
