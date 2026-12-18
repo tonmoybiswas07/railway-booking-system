@@ -1,4 +1,9 @@
-import "dotenv/config";
+import path from "path";
+import dotenv from "dotenv";
+
+dotenv.config();
+dotenv.config({ path: path.resolve(process.cwd(), "../../.env") });
+
 import { app } from "./app";
 import { env } from "./config/env";
 import { connectDb } from "./config/db";

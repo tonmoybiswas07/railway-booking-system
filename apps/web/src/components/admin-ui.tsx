@@ -16,7 +16,7 @@ export function Card({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-2xl border border-[#E7E2DA] bg-white p-5 shadow-sm">
+    <section className="rounded-2xl border border-[#E7E2DA] bg-white p-5 shadow-card sm:p-6">
       <h2 className="font-display text-xl font-semibold text-navy-950">{title}</h2>
       {description && <p className="mt-1 text-sm text-navy-700">{description}</p>}
       <div className="mt-4">{children}</div>
@@ -27,18 +27,18 @@ export function Card({
 export function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="text-sm font-medium text-navy-900">{label}</span>
-      <div className="mt-1">{children}</div>
+      <span className="text-xs font-semibold uppercase tracking-wide text-navy-800">{label}</span>
+      <div className="mt-1.5">{children}</div>
     </label>
   );
 }
 
 export const inputClass =
-  "w-full rounded-md border border-[#D6DDE6] px-3 py-2 text-sm text-navy-950";
+  "w-full rounded-lg border border-[#D6DDE6] bg-white px-3.5 py-2.5 text-sm text-navy-950 placeholder:text-navy-500/70 transition focus:border-navy-900 focus:outline-none focus:ring-2 focus:ring-navy-950/10 disabled:bg-ivory-100";
 export const buttonClass =
-  "rounded-md bg-coral-500 px-4 py-2 text-sm font-medium text-white hover:bg-coral-600 disabled:opacity-60";
+  "inline-flex items-center justify-center gap-2 rounded-lg bg-coral-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-coral-600 focus:outline-none focus:ring-2 focus:ring-coral-500/30 disabled:cursor-not-allowed disabled:opacity-60";
 export const secondaryButtonClass =
-  "rounded-md border border-[#D6DDE6] px-3 py-2 text-sm text-navy-800 hover:bg-ivory-100 disabled:opacity-60";
+  "inline-flex items-center justify-center gap-2 rounded-lg border border-[#D6DDE6] bg-white px-3.5 py-2 text-sm font-medium text-navy-800 transition hover:bg-ivory-100 focus:outline-none focus:ring-2 focus:ring-navy-950/10 disabled:cursor-not-allowed disabled:opacity-60";
 
 export function StateBlock({
   loading,
@@ -49,14 +49,25 @@ export function StateBlock({
   error: string | null;
   empty: boolean;
 }) {
-  if (loading) return <p className="py-6 text-center text-sm text-navy-700">Loading...</p>;
-  if (error)
+  if (loading) {
     return (
-      <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+      <div className="flex items-center justify-center gap-2.5 py-8 text-sm text-navy-700">
+        <span
+          aria-hidden="true"
+          className="h-4 w-4 animate-spin rounded-full border-2 border-navy-700/20 border-t-coral-500"
+        />
+        Loading...
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm text-red-700">
         {error}
       </div>
     );
-  if (empty) return <p className="py-6 text-center text-sm text-navy-700">No records found.</p>;
+  }
+  if (empty) return <p className="py-8 text-center text-sm text-navy-700">No records found.</p>;
   return null;
 }
 
@@ -64,7 +75,7 @@ export function SuperAdminGuard({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   if (user?.role !== "super_admin") {
     return (
-      <div className="rounded-2xl border border-[#E7E2DA] bg-white p-6 shadow-sm">
+      <div className="rounded-2xl border border-[#E7E2DA] bg-white p-6 shadow-card sm:p-8">
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-coral-600">Restricted</p>
         <h2 className="mt-2 font-display text-2xl font-semibold text-navy-950">
           Super admin access required
@@ -75,7 +86,7 @@ export function SuperAdminGuard({ children }: { children: React.ReactNode }) {
         </p>
         <Link
           href="/admin"
-          className="mt-5 inline-flex rounded-md bg-navy-950 px-4 py-2 text-sm font-medium text-white hover:bg-navy-900"
+          className="mt-5 inline-flex rounded-lg bg-navy-950 px-4 py-2.5 text-sm font-medium text-white hover:bg-navy-900"
         >
           Back to dashboard
         </Link>
@@ -109,17 +120,21 @@ export function ConfirmDialog({
   const [busy, setBusy] = useState(false);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-      <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/50 p-4 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="w-full max-w-md rounded-2xl border border-[#E7E2DA] bg-white p-6 shadow-elevated">
         <h3 className="font-display text-xl font-semibold text-navy-950">{title}</h3>
-        <p className="mt-2 text-sm text-navy-700">{message}</p>
+        <p className="mt-2 text-sm leading-relaxed text-navy-700">{message}</p>
         <div className="mt-6 flex justify-end gap-2">
           <button type="button" className={secondaryButtonClass} onClick={onCancel} disabled={busy}>
             Cancel
           </button>
           <button
             type="button"
-            className="rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+            className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-60"
             disabled={busy}
             onClick={async () => {
               setBusy(true);
@@ -142,7 +157,7 @@ export function Table({ headers, rows }: { headers: string[]; rows: React.ReactN
   return (
     <div className="overflow-x-auto rounded-xl border border-[#E7E2DA]">
       <table className="min-w-full divide-y divide-[#E7E2DA] text-sm">
-        <thead className="bg-ivory-100 text-left text-xs uppercase tracking-wide text-navy-700">
+        <thead className="bg-ivory-100/90 text-left text-xs uppercase tracking-wider text-navy-700">
           <tr>
             {headers.map((h) => (
               <th key={h} className="px-4 py-3 font-semibold">
@@ -151,11 +166,11 @@ export function Table({ headers, rows }: { headers: string[]; rows: React.ReactN
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-[#E7E2DA] bg-white">
+        <tbody className="divide-y divide-[#EFEAE3] bg-white">
           {rows.map((row, i) => (
-            <tr key={i} className="hover:bg-ivory-50">
+            <tr key={i} className="transition hover:bg-ivory-50/70">
               {row.map((cell, j) => (
-                <td key={j} className="px-4 py-3 align-top text-navy-900">
+                <td key={j} className="px-4 py-3.5 align-top text-navy-900">
                   {cell}
                 </td>
               ))}
@@ -179,10 +194,12 @@ export function Pager({
   return (
     <div className="mt-4 flex items-center justify-between text-sm text-navy-700">
       <span>
-        Page {page} of {totalPages}
+        Page <strong className="text-navy-950">{page}</strong> of{" "}
+        <strong className="text-navy-950">{totalPages}</strong>
       </span>
       <div className="flex gap-2">
         <button
+          type="button"
           className={secondaryButtonClass}
           disabled={page <= 1}
           onClick={() => onPage(page - 1)}
@@ -190,6 +207,7 @@ export function Pager({
           Previous
         </button>
         <button
+          type="button"
           className={secondaryButtonClass}
           disabled={page >= totalPages}
           onClick={() => onPage(page + 1)}

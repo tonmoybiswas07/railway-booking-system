@@ -1,5 +1,5 @@
 import { Router } from "express";
-import rateLimit from "express-rate-limit";
+import { rateLimit } from "express-rate-limit";
 import { asyncHandler } from "../../lib/async-handler";
 import { validateBody } from "../../middlewares/validate";
 import { requireAuth } from "../../middlewares/auth";

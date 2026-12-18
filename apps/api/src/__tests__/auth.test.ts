@@ -3,6 +3,12 @@ import assert from "node:assert/strict";
 import { registerSchema, loginSchema } from "../modules/auth/auth.schema";
 import { updateProfileSchema, updateRoleSchema, createAdminSchema } from "../modules/users/user.schema";
 import { hashPassword, verifyPassword, generateSessionToken, hashSessionToken } from "../lib/auth";
+import {
+  assertProductionSecrets,
+  DEV_AUTH_SECRET_DEFAULT,
+  DEV_PAYMENT_WEBHOOK_SECRET_DEFAULT,
+  env,
+} from "../config/env";
 
 test("registerSchema accepts valid passenger registration payload", () => {
   const result = registerSchema.parse({
@@ -64,4 +70,31 @@ test("session token hashing is deterministic and non-plain", () => {
   assert.equal(hash1, hash2);
   assert.notEqual(hash1, token);
   assert.equal(token.length >= 32, true);
+});
+
+test("assertProductionSecrets rejects dev defaults in production and accepts custom secrets", () => {
+  assert.throws(() =>
+    assertProductionSecrets({
+      ...env,
+      NODE_ENV: "production",
+      AUTH_SECRET: DEV_AUTH_SECRET_DEFAULT,
+      PAYMENT_WEBHOOK_SECRET: "custom-webhook-secret-123456",
+    }),
+  );
+  assert.throws(() =>
+    assertProductionSecrets({
+      ...env,
+      NODE_ENV: "production",
+      AUTH_SECRET: "custom-auth-secret-123456",
+      PAYMENT_WEBHOOK_SECRET: DEV_PAYMENT_WEBHOOK_SECRET_DEFAULT,
+    }),
+  );
+  assert.doesNotThrow(() =>
+    assertProductionSecrets({
+      ...env,
+      NODE_ENV: "production",
+      AUTH_SECRET: "custom-auth-secret-123456",
+      PAYMENT_WEBHOOK_SECRET: "custom-webhook-secret-123456",
+    }),
+  );
 });

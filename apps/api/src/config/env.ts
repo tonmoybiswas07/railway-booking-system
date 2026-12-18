@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+export const DEV_AUTH_SECRET_DEFAULT = "dev-only-change-this-secret";
+export const DEV_PAYMENT_WEBHOOK_SECRET_DEFAULT = "dev-payment-webhook-secret";
+
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   APP_ENV: z.enum(["local", "preview", "production", "test"]).default("local"),
@@ -10,11 +13,11 @@ const envSchema = z.object({
   MONGODB_DB_NAME: z.string().min(1).default("railway_ticket_local"),
   CORS_ALLOWED_ORIGINS: z.string().default("http://localhost:3000"),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
-  AUTH_SECRET: z.string().min(16).default("dev-only-change-this-secret"),
+  AUTH_SECRET: z.string().min(16).default(DEV_AUTH_SECRET_DEFAULT),
   SESSION_COOKIE_NAME: z.string().min(1).default("rt_session"),
   SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(30).default(7),
   PAYMENT_PROVIDER: z.enum(["sslcommerz", "test"]).default("test"),
-  PAYMENT_WEBHOOK_SECRET: z.string().min(16).default("dev-payment-webhook-secret"),
+  PAYMENT_WEBHOOK_SECRET: z.string().min(16).default(DEV_PAYMENT_WEBHOOK_SECRET_DEFAULT),
   SSLCOMMERZ_STORE_ID: z.string().optional(),
   SSLCOMMERZ_STORE_PASSWORD: z.string().optional(),
   SSLCOMMERZ_SANDBOX: z
@@ -49,6 +52,18 @@ export const env: Env = envSchema.parse({
   SSLCOMMERZ_STORE_PASSWORD: process.env.SSLCOMMERZ_STORE_PASSWORD,
   SSLCOMMERZ_SANDBOX: process.env.SSLCOMMERZ_SANDBOX,
 });
+
+export function assertProductionSecrets(target: Env = env): void {
+  if (target.NODE_ENV !== "production") return;
+  if (target.AUTH_SECRET === DEV_AUTH_SECRET_DEFAULT) {
+    throw new Error("AUTH_SECRET must be set to a non-default secret in production");
+  }
+  if (target.PAYMENT_WEBHOOK_SECRET === DEV_PAYMENT_WEBHOOK_SECRET_DEFAULT) {
+    throw new Error("PAYMENT_WEBHOOK_SECRET must be set to a non-default secret in production");
+  }
+}
+
+assertProductionSecrets(env);
 
 export const corsOrigins = env.CORS_ALLOWED_ORIGINS.split(",")
   .map((origin) => origin.trim())

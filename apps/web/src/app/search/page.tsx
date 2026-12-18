@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { apiFetch } from "@/lib/api";
-import { inputClass, buttonClass } from "@/components/admin-ui";
+import { buttonClass, inputClass } from "@/components/admin-ui";
+import { EmptyState, LoadingState, Notice, PageHeading } from "@/components/passenger-ui";
+import { IconArrowRight, IconClock, IconSearch, IconSwap, IconTrain } from "@/components/icons";
 
 type Station = { _id: string; code: string; name: string; city?: string };
 type SearchResult = {
@@ -21,17 +24,23 @@ type SearchResult = {
 function formatTime(iso: string) {
   return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
+
 function formatDuration(mins: number) {
   const h = Math.floor(mins / 60);
   const m = mins % 60;
   return `${h}h ${m}m`;
 }
 
-export default function SearchPage() {
+function SearchContent() {
+  const searchParams = useSearchParams();
+  const initialFrom = searchParams.get("fromStationId") ?? "";
+  const initialTo = searchParams.get("toStationId") ?? "";
+  const initialDate = searchParams.get("journeyDate") ?? new Date().toISOString().slice(0, 10);
+
   const [stations, setStations] = useState<Station[]>([]);
-  const [fromStationId, setFromStationId] = useState("");
-  const [toStationId, setToStationId] = useState("");
-  const [journeyDate, setJourneyDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [fromStationId, setFromStationId] = useState(initialFrom);
+  const [toStationId, setToStationId] = useState(initialTo);
+  const [journeyDate, setJourneyDate] = useState(initialDate);
   const [sort, setSort] = useState("departure");
   const [order, setOrder] = useState("asc");
   const [results, setResults] = useState<SearchResult[]>([]);
@@ -55,58 +64,144 @@ export default function SearchPage() {
     })();
   }, []);
 
-  async function onSearch(e?: React.FormEvent, nextPage = 1) {
-    e?.preventDefault();
-    setError(null);
-    if (!fromStationId || !toStationId || !journeyDate) { setError("Please select origin, destination, and journey date."); return; }
-    if (fromStationId === toStationId) { setError("Origin and destination must be different."); return; }
-    setLoading(true);
-    setSearched(true);
-    try {
-      const params = new URLSearchParams({ fromStationId, toStationId, journeyDate, page: String(nextPage), limit: "10", sort, order });
-      const res = await apiFetch<{ data: SearchResult[]; meta: { page: number; totalPages: number; total: number } }>(`/search/trains?${params.toString()}`);
-      setResults(res.data);
-      setMeta(res.meta);
-      setPage(res.meta.page);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Search failed");
-      setResults([]);
-    } finally {
-      setLoading(false);
+  const runSearch = useCallback(
+    async (fromId: string, toId: string, date: string, nextPage = 1) => {
+      setError(null);
+      if (!fromId || !toId || !date) {
+        setError("Please select origin, destination, and journey date.");
+        return;
+      }
+      if (fromId === toId) {
+        setError("Origin and destination must be different.");
+        return;
+      }
+      setLoading(true);
+      setSearched(true);
+      try {
+        const params = new URLSearchParams({
+          fromStationId: fromId,
+          toStationId: toId,
+          journeyDate: date,
+          page: String(nextPage),
+          limit: "10",
+          sort,
+          order,
+        });
+        const res = await apiFetch<{
+          data: SearchResult[];
+          meta: { page: number; totalPages: number; total: number };
+        }>(`/search/trains?${params.toString()}`);
+        setResults(res.data);
+        setMeta(res.meta);
+        setPage(res.meta.page);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Search failed");
+        setResults([]);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [sort, order],
+  );
+
+  useEffect(() => {
+    if (initialFrom && initialTo && initialDate && initialFrom !== initialTo) {
+      void runSearch(initialFrom, initialTo, initialDate, 1);
     }
+    // run once on initial query params
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    void runSearch(fromStationId, toStationId, journeyDate, 1);
+  }
+
+  function swapStations() {
+    setFromStationId(toStationId);
+    setToStationId(fromStationId);
+    setError(null);
   }
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
-      <div className="max-w-3xl">
-        <p className="text-sm font-semibold uppercase tracking-[0.2em] text-coral-600">Plan a journey</p>
-        <h1 className="mt-3 font-display text-4xl font-semibold text-navy-950">Find your train</h1>
-        <p className="mt-3 text-navy-700">Search by station and date. Seat availability is calculated from backend data for the selected segment.</p>
-      </div>
+      <PageHeading
+        eyebrow="Plan a journey"
+        title="Find your train"
+        description="Search scheduled trains by origin, destination, and journey date. Seat availability is calculated live from backend segment inventory."
+      />
 
-      <form onSubmit={(e) => void onSearch(e, 1)} className="mt-8 rounded-2xl border border-[#E7E2DA] bg-white p-5 shadow-sm">
-        <div className="grid gap-4 md:grid-cols-5">
-          <label className="block md:col-span-1">
-            <span className="text-sm font-medium text-navy-900">From</span>
-            <select className={inputClass + " mt-1"} value={fromStationId} onChange={(e) => setFromStationId(e.target.value)} disabled={loadingStations} required>
+      <form
+        onSubmit={onSubmit}
+        className="mt-6 rounded-2xl border border-[#E7E2DA] bg-white p-5 shadow-card sm:p-6"
+      >
+        <div className="grid gap-4 md:grid-cols-[1fr_auto_1fr_0.9fr_0.9fr]">
+          <label className="block">
+            <span className="text-xs font-semibold uppercase tracking-wide text-navy-800">From</span>
+            <select
+              className={`${inputClass} mt-1.5`}
+              value={fromStationId}
+              onChange={(e) => setFromStationId(e.target.value)}
+              disabled={loadingStations}
+              required
+            >
               <option value="">{loadingStations ? "Loading..." : "Select origin"}</option>
-              {stations.map((s) => <option key={s._id} value={s._id}>{s.code} — {s.name}</option>)}
+              {stations.map((s) => (
+                <option key={s._id} value={s._id}>
+                  {s.code} — {s.name}
+                </option>
+              ))}
             </select>
           </label>
-          <label className="block md:col-span-1">
-            <span className="text-sm font-medium text-navy-900">To</span>
-            <select className={inputClass + " mt-1"} value={toStationId} onChange={(e) => setToStationId(e.target.value)} disabled={loadingStations} required>
+
+          <div className="flex items-end justify-center">
+            <button
+              type="button"
+              title="Swap origin and destination"
+              onClick={swapStations}
+              className="flex h-[42px] w-[42px] items-center justify-center rounded-lg border border-[#D6DDE6] bg-ivory-50 text-navy-800 transition hover:border-coral-500 hover:text-coral-600"
+            >
+              <IconSwap />
+            </button>
+          </div>
+
+          <label className="block">
+            <span className="text-xs font-semibold uppercase tracking-wide text-navy-800">To</span>
+            <select
+              className={`${inputClass} mt-1.5`}
+              value={toStationId}
+              onChange={(e) => setToStationId(e.target.value)}
+              disabled={loadingStations}
+              required
+            >
               <option value="">{loadingStations ? "Loading..." : "Select destination"}</option>
-              {stations.map((s) => <option key={s._id} value={s._id}>{s.code} — {s.name}</option>)}
+              {stations.map((s) => (
+                <option key={s._id} value={s._id}>
+                  {s.code} — {s.name}
+                </option>
+              ))}
             </select>
           </label>
+
           <label className="block">
-            <span className="text-sm font-medium text-navy-900">Journey date</span>
-            <input className={inputClass + " mt-1"} type="date" value={journeyDate} min={new Date().toISOString().slice(0,10)} onChange={(e) => setJourneyDate(e.target.value)} required />
+            <span className="text-xs font-semibold uppercase tracking-wide text-navy-800">
+              Journey date
+            </span>
+            <input
+              className={`${inputClass} mt-1.5`}
+              type="date"
+              value={journeyDate}
+              min={new Date().toISOString().slice(0, 10)}
+              onChange={(e) => setJourneyDate(e.target.value)}
+              required
+            />
           </label>
+
           <label className="block">
-            <span className="text-sm font-medium text-navy-900">Sort by</span>
-            <div className="mt-1 flex gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wide text-navy-800">
+              Sort results
+            </span>
+            <div className="mt-1.5 flex gap-2">
               <select className={inputClass} value={sort} onChange={(e) => setSort(e.target.value)}>
                 <option value="departure">Departure</option>
                 <option value="arrival">Arrival</option>
@@ -118,63 +213,121 @@ export default function SearchPage() {
               </select>
             </div>
           </label>
-          <div className="flex items-end">
-            <button className={buttonClass + " w-full"} type="submit" disabled={loading}>{loading ? "Searching..." : "Search trains"}</button>
-          </div>
         </div>
-        {error && <div className="mt-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#EFEAE3] pt-4">
+          <p className="text-xs text-navy-700">
+            Showing active scheduled occurrences matching your route segment order.
+          </p>
+          <button className={buttonClass} type="submit" disabled={loading}>
+            <IconSearch className="h-4 w-4" />
+            {loading ? "Searching..." : "Search trains"}
+          </button>
+        </div>
+
+        {error && (
+          <div className="mt-4">
+            <Notice tone="error">{error}</Notice>
+          </div>
+        )}
       </form>
 
       <section className="mt-8">
-        <div className="flex items-center justify-between">
+        <div className="mb-4 flex items-center justify-between">
           <h2 className="font-display text-2xl font-semibold text-navy-950">Available journeys</h2>
-          {searched && <p className="text-sm text-navy-700">{meta.total} result(s)</p>}
+          {searched && (
+            <span className="rounded-full bg-ivory-100 px-3 py-1 text-xs font-semibold text-navy-800">
+              {meta.total} result{meta.total === 1 ? "" : "s"}
+            </span>
+          )}
         </div>
 
-        {!searched && <p className="mt-4 rounded-2xl border border-dashed border-[#D6DDE6] bg-white p-8 text-center text-navy-700">Choose stations and a date to see matching trains.</p>}
-        {searched && loading && <p className="mt-4 p-8 text-center text-navy-700">Searching trains...</p>}
-        {searched && !loading && results.length === 0 && !error && (
-          <div className="mt-4 rounded-2xl border border-[#E7E2DA] bg-white p-8 text-center">
-            <p className="font-medium text-navy-900">No trains found for this route/date.</p>
-            <p className="mt-2 text-sm text-navy-700">Check stations, date, or ask an admin to generate a service occurrence for the schedule.</p>
-          </div>
+        {!searched && (
+          <EmptyState
+            title="Choose stations and a date"
+            description="Select your origin, destination, and journey date above to view matching trains."
+          />
         )}
 
-        <div className="mt-4 space-y-4">
+        {searched && loading && <LoadingState label="Searching scheduled trains..." />}
+
+        {searched && !loading && results.length === 0 && !error && (
+          <EmptyState
+            title="No trains found for this route/date"
+            description="Verify your station pair and travel date, or ask an admin to generate a service occurrence for the schedule."
+          />
+        )}
+
+        <div className="space-y-4">
           {results.map((r) => (
-            <article key={r.occurrenceId} className="rounded-2xl border border-[#E7E2DA] bg-white p-5 shadow-sm">
-              <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                <div>
+            <article
+              key={r.occurrenceId}
+              className="rounded-2xl border border-[#E7E2DA] bg-white p-5 shadow-card transition hover:border-coral-500/50 sm:p-6"
+            >
+              <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+                <div className="min-w-0 lg:w-[270px]">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-full bg-ivory-100 px-3 py-1 text-xs font-semibold text-navy-900">{r.train.trainNumber}</span>
-                    <h3 className="font-display text-xl font-semibold text-navy-950">{r.train.name}</h3>
-                    <span className="text-xs text-navy-700">Schedule {r.schedule.scheduleCode}</span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-navy-950 px-2.5 py-1 font-mono text-xs font-semibold text-white">
+                      <IconTrain className="h-3.5 w-3.5 text-coral-500" />
+                      {r.train.trainNumber}
+                    </span>
+                    <span className="rounded-full bg-ivory-100 px-2.5 py-0.5 text-xs font-medium text-navy-700">
+                      {r.schedule.scheduleCode}
+                    </span>
                   </div>
-                  <p className="mt-1 text-sm text-navy-700">{r.route.name} ({r.route.code})</p>
+                  <h3 className="mt-2 font-display text-xl font-semibold text-navy-950">
+                    {r.train.name}
+                  </h3>
+                  <p className="mt-1 text-xs text-navy-700">
+                    {r.route.name} ({r.route.code})
+                  </p>
                 </div>
-                <div className="grid grid-cols-3 gap-4 text-sm sm:min-w-[340px]">
+
+                <div className="grid flex-1 grid-cols-[1fr_auto_1fr] items-center gap-4 rounded-xl bg-ivory-50 px-4 py-3.5">
                   <div>
-                    <p className="text-xs uppercase tracking-wide text-navy-700">Departure</p>
-                    <p className="mt-1 text-lg font-semibold text-navy-950">{formatTime(r.from.departureAt)}</p>
-                    <p className="text-navy-700">{r.from.code}</p>
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-coral-600">
+                      Departure
+                    </p>
+                    <p className="mt-1 font-display text-2xl font-semibold text-navy-950">
+                      {formatTime(r.from.departureAt)}
+                    </p>
+                    <p className="text-xs font-semibold text-navy-800">
+                      {r.from.code} · {r.from.name}
+                    </p>
                   </div>
-                  <div className="text-center">
-                    <p className="text-xs uppercase tracking-wide text-navy-700">Duration</p>
-                    <p className="mt-1 font-medium text-navy-900">{formatDuration(r.durationMinutes)}</p>
-                    <div className="mt-2 h-px bg-[#D6DDE6]" />
+
+                  <div className="flex flex-col items-center px-2 text-center">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-navy-800 ring-1 ring-[#E7E2DA]">
+                      <IconClock className="h-3.5 w-3.5 text-coral-600" />
+                      {formatDuration(r.durationMinutes)}
+                    </span>
+                    <div className="mt-2 flex w-20 items-center">
+                      <span className="h-1.5 w-1.5 rounded-full bg-coral-500" />
+                      <span className="h-px flex-1 border-t border-dashed border-navy-500/40" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-navy-950" />
+                    </div>
                   </div>
+
                   <div className="text-right">
-                    <p className="text-xs uppercase tracking-wide text-navy-700">Arrival</p>
-                    <p className="mt-1 text-lg font-semibold text-navy-950">{formatTime(r.to.arrivalAt)}</p>
-                    <p className="text-navy-700">{r.to.code}</p>
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-coral-600">
+                      Arrival
+                    </p>
+                    <p className="mt-1 font-display text-2xl font-semibold text-navy-950">
+                      {formatTime(r.to.arrivalAt)}
+                    </p>
+                    <p className="text-xs font-semibold text-navy-800">
+                      {r.to.code} · {r.to.name}
+                    </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-3">
+
+                <div className="flex items-center justify-end">
                   <Link
                     href={`/search/occurrences/${r.occurrenceId}?fromStationId=${encodeURIComponent(r.from.stationId)}&toStationId=${encodeURIComponent(r.to.stationId)}`}
-                    className="rounded-md bg-navy-950 px-4 py-3 text-sm font-medium text-white hover:bg-navy-900"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-navy-950 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-coral-500 lg:w-auto"
                   >
                     View seats
+                    <IconArrowRight />
                   </Link>
                 </div>
               </div>
@@ -184,14 +337,45 @@ export default function SearchPage() {
 
         {searched && meta.totalPages > 1 && (
           <div className="mt-6 flex items-center justify-between text-sm text-navy-700">
-            <span>Page {meta.page} of {meta.totalPages}</span>
+            <span>
+              Page <strong className="text-navy-950">{meta.page}</strong> of{" "}
+              <strong className="text-navy-950">{meta.totalPages}</strong>
+            </span>
             <div className="flex gap-2">
-              <button className="rounded-md border border-[#D6DDE6] px-3 py-2 disabled:opacity-60" disabled={page <= 1 || loading} onClick={() => void onSearch(undefined, page - 1)}>Previous</button>
-              <button className="rounded-md border border-[#D6DDE6] px-3 py-2 disabled:opacity-60" disabled={page >= meta.totalPages || loading} onClick={() => void onSearch(undefined, page + 1)}>Next</button>
+              <button
+                type="button"
+                className="rounded-lg border border-[#D6DDE6] bg-white px-3.5 py-2 font-medium disabled:opacity-50"
+                disabled={page <= 1 || loading}
+                onClick={() => void runSearch(fromStationId, toStationId, journeyDate, page - 1)}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="rounded-lg border border-[#D6DDE6] bg-white px-3.5 py-2 font-medium disabled:opacity-50"
+                disabled={page >= meta.totalPages || loading}
+                onClick={() => void runSearch(fromStationId, toStationId, journeyDate, page + 1)}
+              >
+                Next
+              </button>
             </div>
           </div>
         )}
       </section>
     </main>
+  );
+}
+
+export default function SearchPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+          <LoadingState label="Loading train search..." />
+        </main>
+      }
+    >
+      <SearchContent />
+    </Suspense>
   );
 }

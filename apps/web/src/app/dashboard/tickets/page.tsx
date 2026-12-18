@@ -54,9 +54,12 @@ export default function MyTicketsPage() {
       <PageHeading
         eyebrow="My tickets"
         title="Confirmed e-tickets"
-        description="Tickets are issued for confirmed bookings. Open a ticket to view its QR code, print it or download a copy."
+        description="Tickets are issued for confirmed bookings. Open a boarding pass to view its QR code, print it or download a copy."
         actions={
-          <Link href="/dashboard/bookings" className="rounded-md border border-[#D6DDE6] px-4 py-2.5 text-sm font-medium text-navy-900 hover:bg-ivory-100">
+          <Link
+            href="/dashboard/bookings"
+            className="rounded-lg border border-[#D6DDE6] bg-white px-4 py-2 text-sm font-medium text-navy-900 transition hover:bg-ivory-100"
+          >
             View bookings
           </Link>
         }
@@ -84,54 +87,63 @@ export default function MyTicketsPage() {
         <>
           <div className="grid gap-4 lg:grid-cols-2">
             {tickets.map((ticket) => (
-              <article key={ticket._id} className="rounded-2xl border border-[#E7E2DA] bg-white p-5 shadow-sm">
-                <div className="flex items-start justify-between gap-3">
+              <article
+                key={ticket._id}
+                className="overflow-hidden rounded-2xl border border-[#E7E2DA] bg-white shadow-card transition hover:border-coral-500/40"
+              >
+                <div className="flex items-start justify-between gap-3 border-b border-[#EFEAE3] bg-ivory-50/80 px-5 py-4">
                   <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-coral-600">E-ticket</p>
-                    <p className="mt-1 font-display text-xl font-semibold text-navy-950">{ticket.ticketRef}</p>
-                    <p className="mt-1 text-xs text-navy-700">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-coral-600">
+                      Boarding pass
+                    </p>
+                    <p className="mt-1 font-mono text-lg font-bold text-navy-950">{ticket.ticketRef}</p>
+                    <p className="mt-0.5 text-xs text-navy-700">
                       Booking {ticket.booking?.bookingRef ?? ticket.bookingId}
                     </p>
                   </div>
                   <TicketStatusBadge status={ticket.status} />
                 </div>
 
-                <div className="mt-4 flex flex-col gap-4 sm:flex-row">
-                  <div className="shrink-0">
-                    {ticket.qrPayload ? (
-                      <QrImage value={ticket.qrPayload} size={132} alt={`QR code for ticket ${ticket.ticketRef}`} />
-                    ) : (
-                      <div className="flex h-[132px] w-[132px] items-center justify-center rounded-xl border border-[#E7E2DA] bg-ivory-50 text-center text-xs text-navy-700">
-                        QR unavailable
-                      </div>
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-navy-700">
-                      {formatJourneyDate(ticket.journey?.journeyDate ?? ticket.booking?.journeyDate)}
-                    </p>
-                    <JourneySummary journey={ticket.journey} />
-                    {ticket.journey && (
-                      <p className="text-xs text-navy-700">
-                        Departs {formatTime(ticket.journey.departureAt)} · Arrives {formatTime(ticket.journey.arrivalAt)}
+                <div className="p-5">
+                  <div className="flex flex-col gap-4 sm:flex-row">
+                    <div className="shrink-0">
+                      {ticket.qrPayload ? (
+                        <div className="rounded-xl border border-[#E7E2DA] bg-white p-1.5 shadow-sm">
+                          <QrImage value={ticket.qrPayload} size={124} alt={`QR code for ticket ${ticket.ticketRef}`} />
+                        </div>
+                      ) : (
+                        <div className="flex h-[136px] w-[136px] items-center justify-center rounded-xl border border-[#E7E2DA] bg-ivory-50 text-center text-xs text-navy-700">
+                          QR unavailable
+                        </div>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-navy-700">
+                        {formatJourneyDate(ticket.journey?.journeyDate ?? ticket.booking?.journeyDate)}
                       </p>
-                    )}
-                    <SeatChips seats={ticket.seats} />
-                    {ticket.passengers.length > 0 && (
-                      <p className="text-xs text-navy-700">
-                        Passenger: {ticket.passengers.map((p) => p.fullName).join(", ")}
-                      </p>
-                    )}
+                      <JourneySummary journey={ticket.journey} />
+                      {ticket.journey && (
+                        <p className="text-xs text-navy-700">
+                          Departs {formatTime(ticket.journey.departureAt)} · Arrives {formatTime(ticket.journey.arrivalAt)}
+                        </p>
+                      )}
+                      <SeatChips seats={ticket.seats} />
+                      {ticket.passengers.length > 0 && (
+                        <p className="text-xs text-navy-700">
+                          Passenger: {ticket.passengers.map((p) => p.fullName).join(", ")}
+                        </p>
+                      )}
+                    </div>
                   </div>
-                </div>
 
-                <div className="mt-4 flex flex-wrap gap-2 border-t border-[#EFEAE3] pt-4">
-                  <Link
-                    href={`/dashboard/tickets/${ticket._id}`}
-                    className="rounded-md bg-navy-950 px-4 py-2 text-sm font-medium text-white hover:bg-navy-900"
-                  >
-                    View &amp; print ticket
-                  </Link>
+                  <div className="mt-4 flex flex-wrap gap-2 border-t border-[#EFEAE3] pt-4">
+                    <Link
+                      href={`/dashboard/tickets/${ticket._id}`}
+                      className="rounded-lg bg-navy-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-coral-500"
+                    >
+                      Open boarding pass
+                    </Link>
+                  </div>
                 </div>
               </article>
             ))}

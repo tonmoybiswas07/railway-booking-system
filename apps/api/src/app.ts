@@ -2,8 +2,8 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
-import rateLimit from "express-rate-limit";
-import { corsOrigins } from "./config/env";
+import { rateLimit } from "express-rate-limit";
+import { corsOrigins, env } from "./config/env";
 import { requestId } from "./middlewares/request-id";
 import { notFoundHandler } from "./middlewares/not-found";
 import { errorHandler } from "./middlewares/error-handler";
@@ -34,6 +34,10 @@ declare module "express-serve-static-core" {
 }
 
 export const app = express();
+
+if (env.NODE_ENV === "production") {
+  app.set("trust proxy", 1);
+}
 
 app.disable("x-powered-by");
 app.use(helmet());

@@ -159,7 +159,7 @@ export function evaluateCancellation(input: CancellationInput): CancellationEval
       refundPolicy: paid ? "refund_requested" : "not_applicable",
       reason: paid
         ? "Eligible for cancellation. A refund request will be created and processed per policy."
-        : `Eligible for cancellation more than ${CANCELLATION_WINDOW_HOURS} hours before departure.`,
+        : `Eligible for cancellation more than ${windowHours} hours before departure.`,
     };
   }
 
