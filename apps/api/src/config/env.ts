@@ -1,4 +1,11 @@
+import path from "path";
+import dotenv from "dotenv";
 import { z } from "zod";
+
+if (process.env.NODE_ENV !== "test") {
+  dotenv.config();
+  dotenv.config({ path: path.resolve(process.cwd(), "../../.env") });
+}
 
 export const DEV_AUTH_SECRET_DEFAULT = "dev-only-change-this-secret";
 export const DEV_PAYMENT_WEBHOOK_SECRET_DEFAULT = "dev-payment-webhook-secret";

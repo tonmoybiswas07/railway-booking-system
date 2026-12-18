@@ -4,11 +4,11 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { apiFetch } from "@/lib/api";
+import { fetchAllActiveStations, formatStationOption, type StationOption } from "@/lib/stations";
 import { buttonClass, inputClass } from "@/components/admin-ui";
 import { EmptyState, LoadingState, Notice, PageHeading } from "@/components/passenger-ui";
 import { IconArrowRight, IconClock, IconSearch, IconSwap, IconTrain } from "@/components/icons";
 
-type Station = { _id: string; code: string; name: string; city?: string };
 type SearchResult = {
   occurrenceId: string;
   journeyDate: string;
@@ -37,7 +37,7 @@ function SearchContent() {
   const initialTo = searchParams.get("toStationId") ?? "";
   const initialDate = searchParams.get("journeyDate") ?? new Date().toISOString().slice(0, 10);
 
-  const [stations, setStations] = useState<Station[]>([]);
+  const [stations, setStations] = useState<StationOption[]>([]);
   const [fromStationId, setFromStationId] = useState(initialFrom);
   const [toStationId, setToStationId] = useState(initialTo);
   const [journeyDate, setJourneyDate] = useState(initialDate);
@@ -54,8 +54,8 @@ function SearchContent() {
   useEffect(() => {
     (async () => {
       try {
-        const res = await apiFetch<{ data: Station[] }>("/stations?limit=100&isActive=true");
-        setStations(res.data);
+        const list = await fetchAllActiveStations();
+        setStations(list);
       } catch {
         // ignore; selectors will show empty
       } finally {
@@ -148,7 +148,7 @@ function SearchContent() {
               <option value="">{loadingStations ? "Loading..." : "Select origin"}</option>
               {stations.map((s) => (
                 <option key={s._id} value={s._id}>
-                  {s.code} — {s.name}
+                  {formatStationOption(s)}
                 </option>
               ))}
             </select>
@@ -177,7 +177,7 @@ function SearchContent() {
               <option value="">{loadingStations ? "Loading..." : "Select destination"}</option>
               {stations.map((s) => (
                 <option key={s._id} value={s._id}>
-                  {s.code} — {s.name}
+                  {formatStationOption(s)}
                 </option>
               ))}
             </select>

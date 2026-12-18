@@ -9,6 +9,7 @@
     "start": "node dist/src/server.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint \"src/**/*.ts\" \"api/**/*.ts\"",
+    "seed:bd": "tsx src/scripts/seed-bangladesh.ts",
     "test": "MONGODB_URI=mongodb://127.0.0.1:27017/railway_test AUTH_SECRET=test-secret-1234567890 NODE_ENV=test APP_ENV=test node --import tsx --test src/__tests__/*.test.ts"
   },
   "dependencies": {

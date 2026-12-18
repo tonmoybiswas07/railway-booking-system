@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
+import { fetchAllActiveStations } from "@/lib/stations";
 import { Card, ConfirmDialog, Field, Pager, StateBlock, Table, buttonClass, inputClass, secondaryButtonClass } from "@/components/admin-ui";
 
 type Meta = { page: number; totalPages: number; total: number };
@@ -24,8 +25,8 @@ export default function AdminRoutesPage() {
   const [form, setForm] = useState({ code: "", name: "", isActive: true, stops: [emptyStop(1), emptyStop(2)] as RouteStop[] });
 
   const loadStations = useCallback(async () => {
-    const res = await apiFetch<{ data: Station[] }>("/stations?limit=100&isActive=true");
-    setStations(res.data);
+    const list = await fetchAllActiveStations();
+    setStations(list);
   }, []);
 
   const load = useCallback(async () => {

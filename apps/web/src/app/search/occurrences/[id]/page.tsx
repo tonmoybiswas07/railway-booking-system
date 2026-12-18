@@ -4,12 +4,12 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { apiFetch } from "@/lib/api";
+import { fetchAllActiveStations, formatStationOption, type StationOption } from "@/lib/stations";
 import { buttonClass, inputClass } from "@/components/admin-ui";
 import { useAuth } from "@/components/auth-provider";
 import { LoadingState, Notice, PageHeading } from "@/components/passenger-ui";
 import { IconClock, IconTrain } from "@/components/icons";
 
-type Station = { _id: string; code: string; name: string };
 type Seat = { seatId: string; seatNumber: string; status: "available" | "booked" | "held" };
 type Coach = { coachCode: string; classCode: string; availableCount: number; seats: Seat[] };
 type Availability = {
@@ -56,7 +56,7 @@ function OccurrenceAvailabilityContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const { user } = useAuth();
-  const [stations, setStations] = useState<Station[]>([]);
+  const [stations, setStations] = useState<StationOption[]>([]);
   const [fromStationId, setFromStationId] = useState(searchParams.get("fromStationId") ?? "");
   const [toStationId, setToStationId] = useState(searchParams.get("toStationId") ?? "");
   const [data, setData] = useState<Availability | null>(null);
@@ -86,8 +86,8 @@ function OccurrenceAvailabilityContent() {
   useEffect(() => {
     (async () => {
       try {
-        const res = await apiFetch<{ data: Station[] }>("/stations?limit=100&isActive=true");
-        setStations(res.data);
+        const list = await fetchAllActiveStations();
+        setStations(list);
       } catch {
         /* ignore */
       }
@@ -229,7 +229,7 @@ function OccurrenceAvailabilityContent() {
               <option value="">Select origin</option>
               {stations.map((s) => (
                 <option key={s._id} value={s._id}>
-                  {s.code} — {s.name}
+                  {formatStationOption(s)}
                 </option>
               ))}
             </select>
@@ -244,7 +244,7 @@ function OccurrenceAvailabilityContent() {
               <option value="">Select destination</option>
               {stations.map((s) => (
                 <option key={s._id} value={s._id}>
-                  {s.code} — {s.name}
+                  {formatStationOption(s)}
                 </option>
               ))}
             </select>

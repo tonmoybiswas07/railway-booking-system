@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api";
+import { fetchAllActiveStations, formatStationOption, type StationOption } from "@/lib/stations";
 import { useAuth } from "@/components/auth-provider";
 import {
   IconArrowRight,
@@ -18,12 +19,10 @@ import {
   IconTrain,
 } from "@/components/icons";
 
-type Station = { _id: string; code: string; name: string; city?: string };
-
 export default function HomePage() {
   const router = useRouter();
   const { user } = useAuth();
-  const [stations, setStations] = useState<Station[]>([]);
+  const [stations, setStations] = useState<StationOption[]>([]);
   const [loadingStations, setLoadingStations] = useState(true);
   const [fromStationId, setFromStationId] = useState("");
   const [toStationId, setToStationId] = useState("");
@@ -36,12 +35,12 @@ export default function HomePage() {
     (async () => {
       try {
         const [stRes, healthRes] = await Promise.allSettled([
-          apiFetch<{ data: Station[] }>("/stations?limit=100&isActive=true"),
+          fetchAllActiveStations(),
           apiFetch<{ data?: { status?: string } }>("/health"),
         ]);
         if (!active) return;
         if (stRes.status === "fulfilled") {
-          setStations(stRes.value.data);
+          setStations(stRes.value);
         }
         setApiHealthy(healthRes.status === "fulfilled");
       } finally {
@@ -237,7 +236,7 @@ export default function HomePage() {
                       </option>
                       {stations.map((s) => (
                         <option key={s._id} value={s._id}>
-                          {s.code} — {s.name}
+                          {formatStationOption(s)}
                         </option>
                       ))}
                     </select>
@@ -274,7 +273,7 @@ export default function HomePage() {
                       </option>
                       {stations.map((s) => (
                         <option key={s._id} value={s._id}>
-                          {s.code} — {s.name}
+                          {formatStationOption(s)}
                         </option>
                       ))}
                     </select>
