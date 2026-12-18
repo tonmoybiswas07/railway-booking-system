@@ -29,6 +29,11 @@ export const REFUND_STATUSES = [
 
 export type RefundStatus = (typeof REFUND_STATUSES)[number];
 
+/** Refund record lifecycle (one record per booking/refund request). */
+export const REFUND_RECORD_STATUSES = ["requested", "processing", "refunded", "failed"] as const;
+
+export type RefundRecordStatus = (typeof REFUND_RECORD_STATUSES)[number];
+
 export const TICKET_STATUSES = ["active", "cancelled", "used"] as const;
 
 export type TicketStatus = (typeof TICKET_STATUSES)[number];

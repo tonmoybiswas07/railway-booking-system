@@ -17,7 +17,15 @@ const envSchema = z.object({
   PAYMENT_WEBHOOK_SECRET: z.string().min(16).default("dev-payment-webhook-secret"),
   SSLCOMMERZ_STORE_ID: z.string().optional(),
   SSLCOMMERZ_STORE_PASSWORD: z.string().optional(),
-  SSLCOMMERZ_SANDBOX: z.coerce.boolean().default(true),
+  SSLCOMMERZ_SANDBOX: z
+    .preprocess((value) => {
+      if (typeof value !== "string") return value;
+      const normalized = value.trim().toLowerCase();
+      if (["false", "0", "no", "off", ""].includes(normalized)) return false;
+      if (["true", "1", "yes", "on"].includes(normalized)) return true;
+      return value;
+    }, z.boolean())
+    .default(true),
 });
 
 export type Env = z.infer<typeof envSchema>;

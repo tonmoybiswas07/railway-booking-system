@@ -133,7 +133,12 @@ export default function PaymentHistoryPage() {
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <p className="text-xs uppercase tracking-wide text-navy-700">Transaction</p>
-                    <p className="mt-1 break-all font-medium text-navy-950">{payment.transactionRef}</p>
+                    <Link
+                      href={`/dashboard/payments/${payment._id}`}
+                      className="mt-1 block break-all font-medium text-navy-950 underline decoration-[#D6DDE6] underline-offset-2 hover:text-coral-600"
+                    >
+                      {payment.transactionRef}
+                    </Link>
                     <p className="text-xs capitalize text-navy-700">{payment.provider}</p>
                   </div>
                   <PaymentStatusBadge status={payment.status} />
@@ -156,8 +161,13 @@ export default function PaymentHistoryPage() {
                   </div>
                   <div className="flex justify-between gap-2">
                     <dt className="text-navy-700">Refund status</dt>
-                    <dd>
+                    <dd className="text-right">
                       <RefundStatusBadge status={payment.refundStatus} />
+                      {payment.refund && (
+                        <span className="mt-1 block text-xs font-normal text-navy-700">
+                          {formatMoney(payment.refund.amount, payment.refund.currency)}
+                        </span>
+                      )}
                     </dd>
                   </div>
                   <div className="flex justify-between gap-2">
@@ -168,14 +178,22 @@ export default function PaymentHistoryPage() {
                 {payment.failureReason && (
                   <p className="mt-3 rounded-lg bg-red-50 p-2 text-xs text-red-700">{payment.failureReason}</p>
                 )}
-                {payment.booking && (
+                <div className="mt-3 flex flex-wrap gap-3">
+                  {payment.booking && (
+                    <Link
+                      href={`/dashboard/bookings/${payment.booking.id}`}
+                      className="text-sm font-medium text-coral-600 underline"
+                    >
+                      View booking
+                    </Link>
+                  )}
                   <Link
-                    href={`/dashboard/bookings/${payment.booking.id}`}
-                    className="mt-3 inline-block text-sm font-medium text-coral-600 underline"
+                    href={`/dashboard/payments/${payment._id}`}
+                    className="text-sm font-medium text-coral-600 underline"
                   >
-                    View booking
+                    View payment status
                   </Link>
-                )}
+                </div>
               </article>
             ))}
           </div>
@@ -191,13 +209,19 @@ export default function PaymentHistoryPage() {
                     <th className="px-4 py-3">Payment status</th>
                     <th className="px-4 py-3">Refund status</th>
                     <th className="px-4 py-3">Date</th>
+                    <th className="px-4 py-3">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EFEAE3]">
                   {payments.map((payment) => (
                     <tr key={payment._id} className="align-top hover:bg-ivory-50/60">
                       <td className="px-4 py-3">
-                        <p className="font-medium text-navy-950">{payment.transactionRef}</p>
+                        <Link
+                          href={`/dashboard/payments/${payment._id}`}
+                          className="font-medium text-navy-950 underline decoration-[#D6DDE6] underline-offset-2 hover:text-coral-600"
+                        >
+                          {payment.transactionRef}
+                        </Link>
                         <p className="mt-1 text-xs capitalize text-navy-700">via {payment.provider}</p>
                       </td>
                       <td className="px-4 py-3">
@@ -232,6 +256,14 @@ export default function PaymentHistoryPage() {
                       </td>
                       <td className="px-4 py-3">
                         <RefundStatusBadge status={payment.refundStatus} />
+                        {payment.refund && (
+                          <p className="mt-1 text-xs text-navy-700">
+                            {formatMoney(payment.refund.amount, payment.refund.currency)}
+                            {payment.refund.providerRefundId
+                              ? ` · Ref ${payment.refund.providerRefundId}`
+                              : ""}
+                          </p>
+                        )}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-navy-900">
                         {formatDateTime(payment.createdAt)}
@@ -240,6 +272,14 @@ export default function PaymentHistoryPage() {
                             Verified {formatDateTime(payment.verifiedAt)}
                           </p>
                         )}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3">
+                        <Link
+                          href={`/dashboard/payments/${payment._id}`}
+                          className="text-sm font-medium text-coral-600 underline"
+                        >
+                          View status
+                        </Link>
                       </td>
                     </tr>
                   ))}

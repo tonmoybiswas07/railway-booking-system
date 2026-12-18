@@ -15,6 +15,7 @@ import {
   TicketStatusBadge,
 } from "@/components/passenger-ui";
 import {
+  createIdempotencyKey,
   formatDateTime,
   formatDuration,
   formatJourneyDate,
@@ -23,6 +24,7 @@ import {
   paymentStatusLabel,
   refundStatusLabel,
   type BookingDetailData,
+  type PaymentInitiateResult,
 } from "@/lib/passenger";
 
 function useCountdown(targetIso?: string) {
@@ -62,6 +64,8 @@ export function PassengerBookingDetailView({
   const [cancelReason, setCancelReason] = useState("Cancelled by passenger");
   const [cancelBusy, setCancelBusy] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const [payBusy, setPayBusy] = useState(false);
+  const [payError, setPayError] = useState<string | null>(null);
 
   const countdown = useCountdown(data?.booking.holdExpiresAt);
 
@@ -86,6 +90,34 @@ export function PassengerBookingDetailView({
   useEffect(() => {
     void load();
   }, [load]);
+
+  async function startPayment() {
+    if (!data) return;
+    setPayBusy(true);
+    setPayError(null);
+    try {
+      const res = await apiFetch<{ data: PaymentInitiateResult }>("/payments/initiate", {
+        method: "POST",
+        headers: { "Idempotency-Key": createIdempotencyKey() },
+        body: JSON.stringify({ bookingId: data.booking._id }),
+      });
+      const target = res.data.checkoutUrl ?? `/dashboard/payments/${res.data.payment._id}`;
+      if (/^https?:\/\//i.test(target)) {
+        const url = new URL(target, window.location.origin);
+        if (url.origin === window.location.origin) {
+          router.push(`${url.pathname}${url.search}`);
+        } else {
+          window.location.assign(url.toString());
+        }
+      } else {
+        router.push(target);
+      }
+    } catch (e) {
+      setPayError(e instanceof Error ? e.message : "Unable to start payment");
+    } finally {
+      setPayBusy(false);
+    }
+  }
 
   async function submitCancel() {
     if (!data) return;
@@ -148,6 +180,9 @@ export function PassengerBookingDetailView({
             setCancelReason("Cancelled by passenger");
             setCancelError(null);
           }}
+          onPay={() => void startPayment()}
+          payBusy={payBusy}
+          payError={payError}
         />
       )}
 
@@ -216,13 +251,19 @@ function BookingBody({
   countdown,
   onRefresh,
   onCancel,
+  onPay,
+  payBusy,
+  payError,
 }: {
   data: BookingDetailData;
   countdown: { expired: boolean; label: string } | null;
   onRefresh: () => void;
   onCancel: () => void;
+  onPay: () => void;
+  payBusy: boolean;
+  payError: string | null;
 }) {
-  const { booking, passengers, seats, ticket } = data;
+  const { booking, passengers, seats, ticket, refund } = data;
   const journey = booking.journey;
   const holdExpired = booking.status === "pending_payment" && Boolean(countdown?.expired);
 
@@ -315,13 +356,26 @@ function BookingBody({
             </div>
           </dl>
           {booking.status === "pending_payment" && (
-            <div className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-inset ring-amber-200">
-              <p className="font-semibold">{holdExpired ? "Hold expired" : `Hold expires in ${countdown?.label ?? "—"}`}</p>
-              <p className="mt-1 text-xs">
-                {holdExpired
-                  ? "Seats are being released. Refresh to update the booking status."
-                  : `Reserved until ${formatDateTime(booking.holdExpiresAt)}.`}
-              </p>
+            <div className="mt-4 space-y-3">
+              <div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-inset ring-amber-200">
+                <p className="font-semibold">{holdExpired ? "Hold expired" : `Hold expires in ${countdown?.label ?? "—"}`}</p>
+                <p className="mt-1 text-xs">
+                  {holdExpired
+                    ? "Seats are being released. Refresh to update the booking status."
+                    : `Reserved until ${formatDateTime(booking.holdExpiresAt)}.`}
+                </p>
+              </div>
+              {!holdExpired && (
+                <button
+                  type="button"
+                  className="w-full rounded-md bg-coral-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-coral-600 disabled:opacity-60"
+                  disabled={payBusy}
+                  onClick={onPay}
+                >
+                  {payBusy ? "Starting secure checkout..." : "Pay now"}
+                </button>
+              )}
+              {payError && <Notice tone="error">{payError}</Notice>}
             </div>
           )}
         </section>
@@ -372,6 +426,43 @@ function BookingBody({
               <p className="mt-1">
                 Refund status: <span className="font-semibold">{refundStatusLabel(booking.refundStatus)}</span>
               </p>
+            </div>
+          )}
+          {refund && (
+            <div className="rounded-xl border border-[#E7E2DA] bg-white p-3 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-semibold text-navy-950">Refund record</p>
+                <RefundStatusBadge status={refund.status} />
+              </div>
+              <dl className="mt-2 grid gap-1.5 text-xs text-navy-700 sm:grid-cols-2">
+                <div>
+                  <dt className="uppercase tracking-wide">Amount</dt>
+                  <dd className="mt-0.5 font-medium text-navy-900">
+                    {formatMoney(refund.amount, refund.currency)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="uppercase tracking-wide">Requested</dt>
+                  <dd className="mt-0.5 font-medium text-navy-900">{formatDateTime(refund.createdAt)}</dd>
+                </div>
+                {refund.providerRefundId && (
+                  <div>
+                    <dt className="uppercase tracking-wide">Provider refund reference</dt>
+                    <dd className="mt-0.5 break-all font-medium text-navy-900">{refund.providerRefundId}</dd>
+                  </div>
+                )}
+                {refund.processedAt && (
+                  <div>
+                    <dt className="uppercase tracking-wide">Processed</dt>
+                    <dd className="mt-0.5 font-medium text-navy-900">{formatDateTime(refund.processedAt)}</dd>
+                  </div>
+                )}
+              </dl>
+              {refund.reason && <p className="mt-2 text-xs text-navy-700">Reason: {refund.reason}</p>}
+              {refund.note && <p className="mt-1 text-xs text-navy-700">Note: {refund.note}</p>}
+              {refund.failureReason && (
+                <p className="mt-2 rounded-lg bg-red-50 p-2 text-xs text-red-700">{refund.failureReason}</p>
+              )}
             </div>
           )}
         </div>

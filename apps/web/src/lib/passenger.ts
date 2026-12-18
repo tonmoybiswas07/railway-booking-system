@@ -16,6 +16,25 @@ export type PaymentRecordStatus =
   | "cancelled"
   | "refunded";
 
+export type RefundRecordStatus = "requested" | "processing" | "refunded" | "failed";
+
+export type RefundRecord = {
+  _id: string;
+  bookingId: string;
+  paymentId: string | null;
+  userId: string;
+  amount: number;
+  currency: string;
+  status: RefundRecordStatus;
+  reason: string | null;
+  providerRefundId: string | null;
+  note: string | null;
+  processedAt: string | null;
+  failureReason: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+};
+
 export type CancellationInfo = {
   eligible: boolean;
   code: string;
@@ -102,6 +121,7 @@ export type BookingDetailData = {
   }>;
   seats: Array<{ _id: string; coachCode: string; seatNumber: string; classCode: string }>;
   ticket: TicketSummary | null;
+  refund?: RefundRecord | null;
 };
 
 export type TicketRecord = {
@@ -140,6 +160,7 @@ export type PaymentRecord = {
   amount: number;
   currency: string;
   status: PaymentRecordStatus;
+  checkoutUrl?: string | null;
   verifiedAt?: string;
   failureReason?: string;
   createdAt?: string;
@@ -147,6 +168,69 @@ export type PaymentRecord = {
   transactionRef: string;
   booking: PaymentBookingSummary | null;
   refundStatus: RefundStatus;
+  refund?: RefundRecord | null;
+};
+
+/** Serialized payment attempt returned by initiate/verify/simulate endpoints. */
+export type PaymentAttempt = {
+  _id: string;
+  bookingId: string;
+  userId: string;
+  provider: string;
+  providerOrderId?: string;
+  providerPaymentId?: string;
+  amount: number;
+  currency: string;
+  status: PaymentRecordStatus;
+  checkoutUrl?: string | null;
+  verifiedAt?: string | null;
+  failureReason?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  transactionRef: string;
+};
+
+export type PaymentInitiateResult = {
+  payment: PaymentAttempt;
+  checkoutUrl: string | null;
+  idempotent: boolean;
+};
+
+export type PaymentVerifyResult = {
+  verified: boolean;
+  payment: PaymentAttempt;
+  booking: PaymentBookingSummary | null;
+};
+
+export type PaymentSimulateOutcome = "success" | "failed" | "cancelled" | "amount_mismatch";
+
+export type PaymentSimulateResult = {
+  received: boolean;
+  idempotent: boolean;
+  outcome: string | null;
+  payment: PaymentAttempt | null;
+  bookingStatus: string | null;
+  ticketId: string | null;
+};
+
+export type AdminRefundRecord = RefundRecord & {
+  booking: {
+    id: string;
+    bookingRef: string;
+    status: BookingStatus;
+    paymentStatus: string;
+    refundStatus: RefundStatus;
+    journeyDate: string;
+    userId: string;
+  } | null;
+  payment: {
+    id: string;
+    provider: string;
+    transactionRef: string;
+    amount: number;
+    currency: string;
+    status: PaymentRecordStatus;
+  } | null;
 };
 
 export type OverviewStats = {
@@ -313,4 +397,22 @@ export function refundStatusTone(status: string): BadgeTone {
   if (status === "requested" || status === "processing") return "warning";
   if (status === "failed") return "danger";
   return "neutral";
+}
+
+export function createIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+}
+
+export function paymentRefundSummary(refund: RefundRecord | null | undefined): string | null {
+  if (!refund) return null;
+  const parts = [
+    `${formatMoney(refund.amount, refund.currency)}`,
+    refundStatusLabel(refund.status).toLowerCase(),
+  ];
+  if (refund.providerRefundId) parts.push(`ref ${refund.providerRefundId}`);
+  if (refund.processedAt) parts.push(`processed ${formatDateTime(refund.processedAt)}`);
+  return parts.join(" · ");
 }

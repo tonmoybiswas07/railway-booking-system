@@ -10,6 +10,7 @@ const links = [
   { href: "/admin/trains", label: "Trains" },
   { href: "/admin/routes", label: "Routes" },
   { href: "/admin/schedules", label: "Schedules" },
+  { href: "/admin/refunds", label: "Refunds" },
 ];
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -21,7 +22,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           <div>
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-coral-600">Admin console</p>
             <h1 className="mt-2 font-display text-3xl font-semibold text-navy-950">Railway operations</h1>
-            <p className="mt-1 text-sm text-navy-700">Manage core railway data. Booking/payment flows are intentionally not enabled yet.</p>
+            <p className="mt-1 text-sm text-navy-700">Manage core railway data, cancellation refunds and payment exceptions.</p>
           </div>
         </div>
         <div className="grid gap-6 lg:grid-cols-[220px_1fr]">

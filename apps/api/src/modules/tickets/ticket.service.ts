@@ -14,10 +14,21 @@ export type IssuableBooking = {
   createdAt?: Date | string;
 };
 
+const TICKET_REF_PATTERN = /^TKT-\d{8}-[A-F0-9]{8}$/;
+const QR_PAYLOAD_PATTERN = /^RLT1:([A-Z0-9-]+):([a-f0-9]{32})$/;
+
 export function makeTicketRef(now: Date = new Date()): string {
   const d = now.toISOString().slice(0, 10).replace(/-/g, "");
   const rand = crypto.randomBytes(4).toString("hex").toUpperCase();
   return `TKT-${d}-${rand}`;
+}
+
+export function expectedTicketSignature(ticketRef: string, bookingId: string): string {
+  return crypto
+    .createHmac("sha256", env.AUTH_SECRET)
+    .update(`ticket:${ticketRef}:${bookingId}`)
+    .digest("hex")
+    .slice(0, 32);
 }
 
 /**
@@ -25,27 +36,60 @@ export function makeTicketRef(now: Date = new Date()): string {
  * receives this payload; the database stores only its hash.
  */
 export function qrPayloadForTicket(ticketRef: string, bookingId: string): string {
-  const sig = crypto
-    .createHmac("sha256", env.AUTH_SECRET)
-    .update(`ticket:${ticketRef}:${bookingId}`)
-    .digest("hex")
-    .slice(0, 32);
-  return `RLT1:${ticketRef}:${sig}`;
+  return `RLT1:${ticketRef}:${expectedTicketSignature(ticketRef, bookingId)}`;
+}
+
+export function parseQrPayload(
+  payload: string,
+): { ticketRef: string; signature: string } | null {
+  const match = QR_PAYLOAD_PATTERN.exec(payload.trim());
+  if (!match) return null;
+  const ticketRef = match[1];
+  if (!TICKET_REF_PATTERN.test(ticketRef)) return null;
+  return { ticketRef, signature: match[2] };
+}
+
+function timingSafeStringEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+/** Verifies that the QR signature belongs to this ticket reference + booking. */
+export function verifyQrPayloadForTicket(
+  payload: string,
+  ticketRef: string,
+  bookingId: string,
+): boolean {
+  const parsed = parseQrPayload(payload);
+  if (!parsed || parsed.ticketRef !== ticketRef) return false;
+  return timingSafeStringEqual(parsed.signature, expectedTicketSignature(ticketRef, bookingId));
+}
+
+export function verifyTicketQrHash(payload: string, storedHash: string): boolean {
+  return timingSafeStringEqual(hashQrPayload(payload), storedHash);
 }
 
 export function hashQrPayload(payload: string): string {
   return hashSessionToken(payload);
 }
 
- /**
+/**
  * Idempotently issue exactly one ticket per confirmed booking.
- * Called from payment confirmation flows and lazily on passenger ticket reads
- * for confirmed bookings created before ticket issuance existed.
+ * Called from payment confirmation flows (inside the transaction) and lazily
+ * on passenger ticket reads for confirmed bookings created before issuance.
  */
-export async function issueTicketForBooking(booking: IssuableBooking) {
+export async function issueTicketForBooking(
+  booking: IssuableBooking,
+  options: { session?: mongoose.ClientSession } = {},
+) {
   if (booking.status !== "confirmed") return null;
+  const session = options.session;
 
-  const existing = await TicketModel.findOne({ bookingId: booking._id }).lean();
+  let existingQuery = TicketModel.findOne({ bookingId: booking._id });
+  if (session) existingQuery = existingQuery.session(session);
+  const existing = await existingQuery.lean();
   if (existing) return existing;
 
   const issuedAt = new Date(booking.confirmedAt ?? booking.createdAt ?? Date.now());
@@ -53,7 +97,7 @@ export async function issueTicketForBooking(booking: IssuableBooking) {
     const ticketRef = makeTicketRef(issuedAt);
     const qrPayload = qrPayloadForTicket(ticketRef, booking._id.toString());
     try {
-      const ticket = await TicketModel.create({
+      const doc = {
         ticketRef,
         bookingId: booking._id,
         userId: booking.userId,
@@ -61,12 +105,17 @@ export async function issueTicketForBooking(booking: IssuableBooking) {
         qrTokenHash: hashQrPayload(qrPayload),
         status: "active",
         issuedAt,
-      });
+      };
+      const ticket = session
+        ? await TicketModel.create(doc, { session })
+        : await TicketModel.create(doc);
       return ticket.toObject();
     } catch (error) {
       const err = error as { code?: number };
       if (err.code === 11000) {
-        const raced = await TicketModel.findOne({ bookingId: booking._id }).lean();
+        let racedQuery = TicketModel.findOne({ bookingId: booking._id });
+        if (session) racedQuery = racedQuery.session(session);
+        const raced = await racedQuery.lean();
         if (raced) return raced;
         continue; // ticketRef collision; retry with a new reference
       }

@@ -7,6 +7,7 @@ const modules = [
   { href: "/admin/trains", title: "Trains", description: "Manage unique train numbers, names, and active state." },
   { href: "/admin/routes", title: "Routes", description: "Build ordered station stops with arrival/departure offsets." },
   { href: "/admin/schedules", title: "Schedules & seats", description: "Configure journey templates, generate occurrences, and inspect coaches/seats." },
+  { href: "/admin/refunds", title: "Refunds", description: "Track passenger refund requests and record refund progress and outcomes." },
 ];
 
 export default function AdminPage() {

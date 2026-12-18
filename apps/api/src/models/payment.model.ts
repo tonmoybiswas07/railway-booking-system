@@ -9,6 +9,7 @@ const paymentSchema = new Schema(
     providerOrderId: { type: String, trim: true },
     providerPaymentId: { type: String, trim: true },
     providerEventId: { type: String, trim: true },
+    providerCheckoutUrl: { type: String, trim: true },
     amount: { type: Number, required: true, min: 0 },
     currency: { type: String, required: true, default: "BDT" },
     status: { type: String, enum: PAYMENT_STATUSES, required: true, default: "initiated" },

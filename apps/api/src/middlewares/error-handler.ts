@@ -7,6 +7,17 @@ import { logger } from "../lib/logger";
 export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction): void {
   const requestId = req.requestId;
 
+  if (err instanceof SyntaxError && "body" in (err as object)) {
+    res.status(400).json({
+      error: {
+        code: "VALIDATION_ERROR",
+        message: "Invalid JSON body",
+        requestId,
+      },
+    });
+    return;
+  }
+
   if (err instanceof ZodError) {
     res.status(400).json({
       error: {

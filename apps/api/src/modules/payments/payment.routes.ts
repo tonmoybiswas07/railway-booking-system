@@ -2,15 +2,51 @@ import { Router } from "express";
 import mongoose from "mongoose";
 import { asyncHandler } from "../../lib/async-handler";
 import { requireAuth } from "../../middlewares/auth";
-import { validateQuery } from "../../middlewares/validate";
+import { requireRole } from "../../middlewares/rbac";
+import { validateBody, validateQuery } from "../../middlewares/validate";
 import { AppError } from "../../lib/errors";
 import { canAccessOwnedResource } from "../../lib/access";
+import { requireIdempotencyKey } from "../../lib/idempotency";
 import { paginationMeta, paginationSkip } from "../../lib/pagination";
 import { PaymentModel } from "../../models/payment.model";
 import { BookingModel } from "../../models/booking.model";
-import { myPaymentsQuerySchema } from "./payment.schema";
+import { RefundModel } from "../../models/refund.model";
+import { serializeRefund, type RefundLike } from "../refunds/refund.service";
+import {
+  handlePaymentWebhook,
+  initiatePayment,
+  simulateTestPayment,
+  verifyPaymentForOwner,
+} from "./payment.service";
+import {
+  initiatePaymentSchema,
+  myPaymentsQuerySchema,
+  simulatePaymentSchema,
+  verifyPaymentSchema,
+} from "./payment.schema";
 
 export const paymentsRouter = Router();
+
+// Public provider webhook endpoint: authenticated by provider signature /
+// server-side validation, never by passenger session.
+paymentsRouter.post(
+  "/webhook/:provider",
+  asyncHandler(async (req, res) => {
+    const rawBody = req.rawBody
+      ? req.rawBody.toString("utf8")
+      : typeof req.body === "string"
+        ? req.body
+        : JSON.stringify(req.body ?? {});
+    const result = await handlePaymentWebhook({
+      provider: String(req.params.provider),
+      rawBody,
+      signature: req.header("x-payment-signature") ?? undefined,
+      parsedBody: req.body,
+    });
+    res.status(200).json({ data: result });
+  }),
+);
+
 paymentsRouter.use(requireAuth);
 
 type LeanPayment = {
@@ -21,6 +57,7 @@ type LeanPayment = {
   providerOrderId?: string;
   providerPaymentId?: string;
   providerEventId?: string;
+  providerCheckoutUrl?: string;
   amount: number;
   currency: string;
   status: string;
@@ -45,13 +82,18 @@ async function enrichPayments(payments: LeanPayment[]) {
   const bookingIds = [...new Set(payments.map((p) => p.bookingId.toString()))].map(
     (id) => new mongoose.Types.ObjectId(id),
   );
-  const bookings = await BookingModel.find({ _id: { $in: bookingIds } })
-    .select("_id bookingRef status refundStatus journeyDate paymentStatus")
-    .lean<BookingSummaryLean[]>();
+  const [bookings, refunds] = await Promise.all([
+    BookingModel.find({ _id: { $in: bookingIds } })
+      .select("_id bookingRef status refundStatus journeyDate paymentStatus")
+      .lean<BookingSummaryLean[]>(),
+    RefundModel.find({ bookingId: { $in: bookingIds } }).lean<RefundLike[]>(),
+  ]);
   const bookingMap = new Map(bookings.map((b) => [b._id.toString(), b]));
+  const refundMap = new Map(refunds.map((r) => [r.bookingId.toString(), r]));
 
   return payments.map((payment) => {
     const booking = bookingMap.get(payment.bookingId.toString());
+    const refund = refundMap.get(payment.bookingId.toString());
     // Never expose provider event IDs or internal idempotency keys to clients.
     const safePayment: Record<string, unknown> = {
       _id: payment._id,
@@ -63,6 +105,7 @@ async function enrichPayments(payments: LeanPayment[]) {
       amount: payment.amount,
       currency: payment.currency,
       status: payment.status,
+      checkoutUrl: payment.providerCheckoutUrl ?? null,
       verifiedAt: payment.verifiedAt,
       failureReason: payment.failureReason,
       createdAt: payment.createdAt,
@@ -82,9 +125,58 @@ async function enrichPayments(payments: LeanPayment[]) {
           }
         : null,
       refundStatus: booking?.refundStatus ?? "not_requested",
+      refund: serializeRefund(refund ?? null),
     };
   });
 }
+
+paymentsRouter.post(
+  "/initiate",
+  requireRole("passenger"),
+  validateBody(initiatePaymentSchema),
+  asyncHandler(async (req, res) => {
+    const idempotencyKey = requireIdempotencyKey(req);
+    const { bookingId } = req.body as { bookingId: string };
+    const user = req.authUser!;
+    const result = await initiatePayment({
+      bookingId,
+      userId: user.id,
+      idempotencyKey,
+      customer: { name: user.name, email: user.email, phone: user.phone },
+    });
+    res.status(result.idempotent ? 200 : 201).json({ data: result });
+  }),
+);
+
+paymentsRouter.post(
+  "/:id/verify",
+  validateBody(verifyPaymentSchema),
+  asyncHandler(async (req, res) => {
+    const { valId } = req.body as { valId?: string };
+    const result = await verifyPaymentForOwner({
+      paymentId: req.params.id,
+      userId: req.authUser!.id,
+      valId,
+    });
+    res.status(200).json({ data: result });
+  }),
+);
+
+paymentsRouter.post(
+  "/:id/simulate",
+  validateBody(simulatePaymentSchema),
+  asyncHandler(async (req, res) => {
+    const { outcome } = req.body as {
+      outcome: "success" | "failed" | "cancelled" | "amount_mismatch";
+    };
+    const result = await simulateTestPayment({
+      paymentId: req.params.id,
+      userId: req.authUser!.id,
+      outcome,
+    });
+    res.status(200).json({ data: result });
+  }),
+);
 
 paymentsRouter.get(
   "/me",

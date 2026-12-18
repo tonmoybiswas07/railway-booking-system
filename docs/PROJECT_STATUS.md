@@ -1,12 +1,12 @@
 # Project Status — Railway Ticket Booking System
 
 ## Date
-- 2026-12-18 (Passenger Dashboard milestone implemented)
+- 2026-12-18 (Payment Integration & Digital Ticket Management milestone implemented)
 
 ## Summary
-- **Implementation:** foundation + authentication/RBAC + railway core management + train search/seat availability + seat booking/reservation engine + Passenger Dashboard (overview, bookings, tickets, payments, profile, cancellation) implemented.
+- **Implementation:** foundation + authentication/RBAC + railway core management + train search/seat availability + seat booking/reservation engine + Passenger Dashboard + payment gateway integration (test sandbox + SSLCommerz adapter), server-verified webhooks, digital ticket QR verification, cancellation/refund tracking with admin refund UI.
 - **Production ready:** no.
-- **Next milestone:** Payment gateway integration (SSLCommerz initiation + server-side verification/webhook) — no real payment initiation/webhook processing implemented yet; the dashboard currently exposes read-only payment history and refund-status tracking.
+- **Next milestone:** Admin booking/customer management and operational reporting; real payment provider go-live remains gated on explicit sandbox approval/credentials.
 
 ## Completed
 
@@ -26,8 +26,8 @@
 ## Verification results (current — 2026-12-18)
 - `npm run typecheck` ✅ (shared + api + web)
 - `npm run lint` ✅ (shared + api + web; no ESLint warnings/errors)
-- `npm run test -w @railway/api` ✅ (40 passed, 0 failed; auth, core-management, search/availability, booking, passenger-dashboard, passenger-access tests)
-- `npm run build` ✅ (shared + api + web production build; all dashboard routes compiled)
+- `npm run test -w @railway/api` ✅ (66 passed, 0 failed; includes payment rules + routing/webhook/refund integration tests)
+- `npm run build` ✅ (shared + api + web production build; all payment/refund pages compiled)
 
 ### Railway Core Management (this milestone)
 - **Stations:** admin CRUD + soft-deactivate when referenced, public list/detail, search/filter/pagination, unique code enforcement.
@@ -68,6 +68,17 @@
 - **Frontend/UI:** responsive sidebar dashboard layout, ivory/navy/coral palette, Georgia display font, booking cards/data tables, loading/empty/error/success states, conditional `no-print` and print styles in `globals.css`, QR rendering client-side via `qrcode` package, ticket download as printable HTML blob.
 - **Tests:** `passenger-dashboard.test.ts` (filter/pagination schemas, ownership helper, cancellation eligibility for pending/confirmed/cutoff/departed/terminal states, ticket ref/QR signing + hashing, profile/password validation) and `passenger-access.test.ts` (route-level: 401 unauthenticated, 403 cross-passenger booking/ticket/payment access, `/bookings/me` session scoping + pagination/filter + query override rejection, ticket owner QR/journey response without hash leakage, profile strict-field update + password change 422/400/200). Uses mocked Mongoose models; no live MongoDB transaction integration test (no local replica set in this environment).
 
+### Payment Integration & Digital Ticket Management (this milestone — 2026-12-18)
+- **Payment models & env:** `Payment` extended with provider order/payment/event references, checkout URL, verification metadata and unique sparse `(userId, idempotencyKey)`; new `WebhookEvent` ledger with unique `(provider, eventId)` and `Refund` record with unique `bookingId`. Env vars: `PAYMENT_PROVIDER` (`test` default, `sslcommerz`), `PAYMENT_WEBHOOK_SECRET`, `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SSLCOMMERZ_SANDBOX` (default true). Provider secrets are server-only and never serialized.
+- **Payment initiation:** `POST /api/v1/payments/initiate` (passenger owner only) requires `Idempotency-Key`; validates active hold/status/fare, creates a provider checkout session server-side, stores transaction reference, retries same key idempotently, returns 409 on key/booking conflict, and supersedes older `initiated` attempts on new keys. Holds that elapsed are expired before payment can start.
+- **Webhooks & server verification:** public `POST /api/v1/payments/webhook/:provider` with strict payload schema. `test` provider requires HMAC-SHA256 over the exact raw body (`x-payment-signature`, `sha256=` prefix accepted). SSLCommerz callbacks are verified via server-side validation API matching amount, currency, order reference and store; callback status is never trusted directly. Transactional event dedupe makes duplicate/delayed webhooks idempotent; paid/refunded payments ignore later events. Success confirms only active in-window holds with consistent held allocations/no conflicting bookings and matching amount/currency/reference; mismatches, missing/conflicting allocations, delayed or expired success go to `pending_verification` with no ticket. Failed/cancelled close the attempt without confirming; stale holds expire safely. `POST /api/v1/payments/:id/verify` verifies owner payments server-side (SSLCommerz validation API with `valId`; test payments never confirm from client data).
+- **Test simulation:** `POST /api/v1/payments/:id/simulate` supports `success|failed|cancelled|amount_mismatch` only when `PAYMENT_PROVIDER=test` and `NODE_ENV!=production`; builds a server-signed payload and runs the same verified webhook pipeline.
+- **Booking confirmation consistency:** confirmed bookings set `confirmedAt`, mark booking `paymentStatus=paid`, promote matching held allocations to `confirmed`, and issue exactly one ticket atomically in the same transaction as the payment update and webhook ledger write.
+- **Digital tickets & verification:** `GET /api/v1/tickets/me` and `GET /api/v1/tickets/:id` return owner-only tickets with deterministic HMAC-signed QR payload `RLT1:<ticketRef>:<sig32>` only while active on a confirmed booking; stored `qrTokenHash` is never exposed. Admin `POST /api/v1/tickets/verify` (admin/super_admin) verifies QR payload or ticket reference, returning safe structured results with `VALID`, `INVALID_QR_FORMAT`, `INVALID_SIGNATURE`, `TICKET_NOT_FOUND`, `BOOKING_NOT_FOUND` or `TICKET_NOT_ACTIVE`, including journey/passenger/seat details for valid tickets.
+- **Cancellation & refunds:** eligible paid confirmed cancellations (policy: >2 hours before departure) create one `requested` refund record inside the cancellation transaction, release allocations and cancel tickets; unpaid/pending cancellations remain refund `not_eligible`. Pending unpaid holds cancel without refund and close initiated attempts. Booking detail exposes serialized `refund`. Admin endpoints `GET /api/v1/admin/refunds`, `GET/PATCH /api/v1/admin/refunds/:id` (admin/super_admin) require `Idempotency-Key` on updates, allow forward transitions (`requested -> processing|refunded|failed`, `processing -> refunded|failed`), treat same-status updates idempotently, reject backward/terminal transitions (422), and mark `refunded` atomically updates booking `refundStatus=refunded` and paid payment `status=refunded`.
+- **Frontend:** passenger booking detail adds server-initiated "Pay now" checkout flow with Idempotency-Key, payment error states and refund record display. New `/dashboard/payments/checkout/[id]` (order summary, provider redirect or sandbox result simulation, pending-verification handling), `/dashboard/payments/success` (server verification + confirmed/not-confirmed states), `/dashboard/payments/failure`, and `/dashboard/payments/[id]` (status timeline, booking link, refund details). Payment history links each transaction to status detail with refund info. New admin `/admin/refunds` page with status filter, pagination, refund/payment/booking context, transition modal and idempotent PATCH updates; admin nav/module card updated. Approved ivory/navy/coral UI, Georgia display typography, loading/empty/error states maintained.
+- **Tests:** `payment-rules.test.ts` covers schemas, HMAC signature verification, amount/currency/reference/store checks, SSLCommerz mapping/adapters, webhook state machine, QR signing/parsing, refund transitions and provider helpers. `payment-flow.test.ts` route/service integration tests (in-memory fake Mongoose store + transactional rollback harness) cover rejected/invalid signatures/unknown providers, initiation auth/ownership/hold/idempotency/supersede, verified success confirmation + duplicate webhooks, failed/cancelled/delayed/mismatch/allocation-conflict paths, SSLCommerz server-side validation + owner verify, payment list/detail/verify/simulate ownership + sanitization + production gating, ticket QR view/lazy issuance/admin verification, paid and unpaid cancellations, cutoff/expired rejection, refund creation + admin list/filter/transitions + booking/payment consistency. No live Mongo replica set or live SSLCommerz sandbox call is used in this environment.
+
 ## Previous milestone verification results (2026-12-17)
 - `npm run typecheck` ✅
 - `npm run lint` ✅
@@ -77,15 +88,15 @@
 ## Not implemented yet
 - Password reset flow (no email provider/endpoint finalized; conditional)
 - Audit log persistence model (safeguards enforced; audit log collection not yet implemented)
-- Payment gateway initiation + webhook verification/refund processing (SSLCommerz flow); payment history endpoints are read-only over the `Payment` collection
-- Admin booking/payment management endpoints (B4/B5) and admin operational UI
+- Admin booking/customer management endpoints (B4/B5) and broader admin operational UI (refund tracking UI implemented)
+- Real SSLCommerz sandbox/live integration smoke test with approved credentials (adapter + mocked validation tests implemented; `PAYMENT_PROVIDER=test` remains default)
 - Background/cron hold-expiry job (not needed on Vercel; lazy expiry implemented)
-- Full DB-backed integration/e2e tests for real Mongo transactions/concurrency (no local/Atlas replica set verified in this environment)
+- Full DB-backed integration/e2e tests for real Mongo transactions/concurrency (no local/Atlas replica set verified in this environment; route/service tests use in-memory transactional harness)
 - OpenAPI spec (`docs/api/openapi.yaml`) and `tickets` collection spec in `docs/database/collections.md`
 
 ## Remaining blockers / decisions
 1. Confirm auth mechanism decision in docs (custom cookie session implemented as MVP).
-2. Approve target country/currency/payment gateway and refund mode.
+2. Confirm SSLCommerz sandbox credentials and go-live approval (adapter + HMAC test provider implemented; real payments remain gated).
 3. Create/approve `docs/api/openapi.yaml`.
 4. Add missing `tickets` collection spec to `docs/database/collections.md`.
 5. Approve/create UI/provider/deployment decision docs in repo.
@@ -93,5 +104,5 @@
 7. Approve Vercel layout (same-origin vs split projects).
 
 ## Notes
-- No secrets committed. `.env.example` includes auth/session vars.
+- No secrets committed. `.env.example` includes auth/session and payment provider variables (placeholder values only).
 - Existing docs were not overwritten blindly; status updated only.

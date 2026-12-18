@@ -19,6 +19,13 @@ import { searchRouter, occurrencesRouter } from "./modules/search/search.routes"
 import { bookingsRouter } from "./modules/bookings/booking.routes";
 import { ticketsRouter } from "./modules/tickets/ticket.routes";
 import { paymentsRouter } from "./modules/payments/payment.routes";
+import { refundsRouter } from "./modules/refunds/refund.routes";
+
+declare module "express-serve-static-core" {
+  interface Request {
+    rawBody?: Buffer;
+  }
+}
 
 export const app = express();
 
@@ -30,7 +37,11 @@ app.use(
     credentials: true,
   }),
 );
-app.use(express.json({ limit: "1mb" }));
+const captureRawBody = (req: express.Request, _res: express.Response, buf: Buffer) => {
+  if (Buffer.isBuffer(buf) && buf.length > 0) req.rawBody = Buffer.from(buf);
+};
+app.use(express.json({ limit: "1mb", verify: captureRawBody }));
+app.use(express.urlencoded({ extended: false, limit: "1mb", verify: captureRawBody }));
 app.use(cookieParser());
 app.use(requestId);
 
@@ -67,6 +78,7 @@ app.use("/api/v1/occurrences", occurrencesRouter);
 app.use("/api/v1/bookings", bookingsRouter);
 app.use("/api/v1/tickets", ticketsRouter);
 app.use("/api/v1/payments", paymentsRouter);
+app.use("/api/v1/admin/refunds", refundsRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

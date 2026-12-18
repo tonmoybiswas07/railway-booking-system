@@ -9,6 +9,8 @@ import { canAccessOwnedResource } from "../../lib/access";
 import { paginationMeta, paginationSkip } from "../../lib/pagination";
 import { BookingModel } from "../../models/booking.model";
 import { PassengerModel } from "../../models/passenger.model";
+import { PaymentModel } from "../../models/payment.model";
+import { RefundModel } from "../../models/refund.model";
 import { SeatAllocationModel } from "../../models/seat-allocation.model";
 import { ServiceOccurrenceModel } from "../../models/service-occurrence.model";
 import { SeatModel } from "../../models/seat.model";
@@ -26,6 +28,7 @@ import {
 } from "./booking.rules";
 import { enrichBookings, type BookingLike } from "./booking.enrich";
 import { issueTicketForBooking } from "../tickets/ticket.service";
+import { serializeRefund, type RefundLike } from "../refunds/refund.service";
 
 export { fareForSeat, makeBookingRef, isTransientTxError };
 
@@ -480,11 +483,12 @@ bookingsRouter.get(
       }
     }
 
-    const [passengers, allocations] = await Promise.all([
+    const [passengers, allocations, refund] = await Promise.all([
       PassengerModel.find({ bookingId: found._id }).lean(),
       SeatAllocationModel.find({ bookingId: found._id })
         .select("seatId status holdExpiresAt fromStopOrder toStopOrder")
         .lean(),
+      RefundModel.findOne({ bookingId: found._id }).lean<RefundLike>(),
     ]);
 
     res.status(200).json({
@@ -499,6 +503,7 @@ bookingsRouter.get(
           classCode: s.classCode,
         })),
         ticket,
+        refund: serializeRefund(refund),
       },
     });
   }),
@@ -573,6 +578,50 @@ bookingsRouter.post(
           paymentStatus: booking.paymentStatus,
         });
 
+        // Close any open payment attempt when the booking is cancelled.
+        await PaymentModel.updateMany(
+          { bookingId: booking._id, status: "initiated" },
+          { $set: { status: "cancelled", failureReason: "Booking cancelled" } },
+          { session },
+        );
+
+        let refundRecord: unknown = null;
+        if (nextRefundStatus === "requested") {
+          const existingRefund = await RefundModel.findOne({ bookingId: booking._id })
+            .session(session)
+            .lean<RefundLike>();
+          if (existingRefund) {
+            // Defensive: a refund record should not exist before cancellation.
+            throw new AppError({
+              statusCode: 409,
+              code: "CONFLICT",
+              message: "A refund record already exists for this booking",
+            });
+          }
+          const paidPayment = await PaymentModel.findOne({
+            bookingId: booking._id,
+            status: "paid",
+          })
+            .sort({ verifiedAt: -1 })
+            .session(session)
+            .lean<{ _id: mongoose.Types.ObjectId; amount: number; currency: string }>();
+          const [created] = await RefundModel.create(
+            [
+              {
+                bookingId: booking._id,
+                paymentId: paidPayment?._id ?? null,
+                userId: booking.userId,
+                amount: paidPayment?.amount ?? booking.totalAmountMinor ?? 0,
+                currency: paidPayment?.currency ?? booking.currency ?? CURRENCY,
+                status: "requested",
+                reason: reason ?? "Booking cancelled before departure",
+              },
+            ],
+            { session },
+          );
+          refundRecord = created;
+        }
+
         booking.status = "cancelled";
         booking.cancelledAt = now;
         booking.cancelledBy = new mongoose.Types.ObjectId(req.authUser!.id);
@@ -594,13 +643,8 @@ bookingsRouter.post(
 
         resultBooking = {
           ...booking.toObject(),
-          cancellation: evaluateCancellation({
-            status: "cancelled",
-            paymentStatus: booking.paymentStatus,
-            holdExpiresAt: booking.holdExpiresAt,
-            departureAt: occurrence.departureAt,
-            now,
-          }),
+          cancellation: evaluation,
+          refund: refundRecord ? serializeRefund(refundRecord as RefundLike) : null,
         };
       });
 
