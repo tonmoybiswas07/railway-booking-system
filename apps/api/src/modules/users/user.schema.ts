@@ -54,6 +54,8 @@ export const updateUserByAdminSchema = z
 
 export const updateRoleSchema = z
   .object({
-    role: z.enum(ROLES),
+    // Only admin/passenger roles can be assigned through the role endpoint;
+    // super_admin accounts are never granted via admin-role management.
+    role: z.enum(["admin", "passenger"]),
   })
   .strict();

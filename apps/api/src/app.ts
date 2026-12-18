@@ -20,6 +20,12 @@ import { bookingsRouter } from "./modules/bookings/booking.routes";
 import { ticketsRouter } from "./modules/tickets/ticket.routes";
 import { paymentsRouter } from "./modules/payments/payment.routes";
 import { refundsRouter } from "./modules/refunds/refund.routes";
+import { adminDashboardRouter } from "./modules/admin/dashboard.routes";
+import { adminBookingsRouter } from "./modules/bookings/admin-booking.routes";
+import { adminPaymentsRouter } from "./modules/payments/admin-payment.routes";
+import { adminPassengersRouter } from "./modules/passengers/admin-passenger.routes";
+import { adminAuditLogsRouter } from "./modules/audit/audit.routes";
+import { adminSettingsRouter } from "./modules/settings/setting.routes";
 
 declare module "express-serve-static-core" {
   interface Request {
@@ -79,6 +85,12 @@ app.use("/api/v1/bookings", bookingsRouter);
 app.use("/api/v1/tickets", ticketsRouter);
 app.use("/api/v1/payments", paymentsRouter);
 app.use("/api/v1/admin/refunds", refundsRouter);
+app.use("/api/v1/admin/dashboard", adminDashboardRouter);
+app.use("/api/v1/admin/bookings", adminBookingsRouter);
+app.use("/api/v1/admin/payments", adminPaymentsRouter);
+app.use("/api/v1/admin/passengers", adminPassengersRouter);
+app.use("/api/v1/admin/audit-logs", adminAuditLogsRouter);
+app.use("/api/v1/admin/settings", adminSettingsRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

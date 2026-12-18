@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import type { RefundRecordStatus } from "@railway/shared";
+import type { RefundRecordStatus, Role } from "@railway/shared";
 import { logger } from "../../lib/logger";
 import { AppError } from "../../lib/errors";
 import { isTransientTxError } from "../bookings/booking.rules";
@@ -7,6 +7,7 @@ import { BookingModel } from "../../models/booking.model";
 import { PaymentModel } from "../../models/payment.model";
 import { RefundModel } from "../../models/refund.model";
 import { canTransitionRefundStatus, isRefundRecordStatus } from "./refund.rules";
+import { writeAuditLog } from "../audit/audit.service";
 
 export type RefundLike = {
   _id: mongoose.Types.ObjectId;
@@ -53,6 +54,8 @@ export type UpdateRefundStatusInput = {
   note?: string;
   failureReason?: string;
   actorId: string;
+  actorRole: Role;
+  requestId?: string;
 };
 
 /**
@@ -104,6 +107,13 @@ export async function updateRefundStatus(input: UpdateRefundStatusInput) {
         }
 
         const now = new Date();
+        const beforeSnapshot = {
+          status: from,
+          note: refund.note ?? null,
+          providerRefundId: refund.providerRefundId ?? null,
+          failureReason: refund.failureReason ?? null,
+          processedAt: refund.processedAt ?? null,
+        };
         refund.status = input.status;
         if (input.providerRefundId) refund.providerRefundId = input.providerRefundId;
         if (input.note) refund.note = input.note;
@@ -149,6 +159,32 @@ export async function updateRefundStatus(input: UpdateRefundStatusInput) {
           to: input.status,
           actorId: input.actorId,
         });
+
+        await writeAuditLog(
+          {
+            actor: { id: input.actorId, role: input.actorRole },
+            action: "REFUND_STATUS_UPDATED",
+            entityType: "refund",
+            entityId: refund._id,
+            before: beforeSnapshot,
+            after: {
+              status: refund.status,
+              note: refund.note ?? null,
+              providerRefundId: refund.providerRefundId ?? null,
+              failureReason: refund.failureReason ?? null,
+              processedAt: refund.processedAt ?? null,
+            },
+            metadata: {
+              bookingId: refund.bookingId.toString(),
+              paymentId: refund.paymentId ? refund.paymentId.toString() : null,
+              amount: refund.amount,
+              currency: refund.currency,
+              paymentStatus,
+            },
+            requestId: input.requestId,
+          },
+          session,
+        );
 
         result = {
           refund: serializeRefund(refund.toObject() as RefundLike),

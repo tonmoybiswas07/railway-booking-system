@@ -147,6 +147,8 @@ refundsRouter.patch(
       providerRefundId: body.providerRefundId,
       note: body.note,
       actorId: req.authUser!.id,
+      actorRole: req.authUser!.role,
+      requestId: req.requestId,
     });
     res.status(200).json({ data: result });
   }),

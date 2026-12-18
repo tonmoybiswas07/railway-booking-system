@@ -63,6 +63,7 @@ export type CancellationInput = {
   holdExpiresAt?: Date | string | null;
   departureAt?: Date | string | null;
   now?: Date;
+  windowHours?: number;
 };
 
 /**
@@ -73,8 +74,9 @@ export type CancellationInput = {
  */
 export function evaluateCancellation(input: CancellationInput): CancellationEvaluation {
   const now = input.now ?? new Date();
+  const windowHours = input.windowHours ?? CANCELLATION_WINDOW_HOURS;
   const base = {
-    windowHours: CANCELLATION_WINDOW_HOURS,
+    windowHours,
     hoursBeforeDeparture: null as number | null,
     refundEligible: false,
     refundPolicy: "not_applicable" as "not_applicable" | "refund_requested",
@@ -137,13 +139,13 @@ export function evaluateCancellation(input: CancellationInput): CancellationEval
         reason: "Journey has already departed.",
       };
     }
-    if (msBefore <= CANCELLATION_WINDOW_MS) {
+    if (msBefore <= windowHours * 60 * 60 * 1000) {
       return {
         ...base,
         eligible: false,
         code: "WITHIN_CUTOFF",
         hoursBeforeDeparture: hoursBefore,
-        reason: `Confirmed bookings can only be cancelled more than ${CANCELLATION_WINDOW_HOURS} hours before departure.`,
+        reason: `Confirmed bookings can only be cancelled more than ${windowHours} hours before departure.`,
       };
     }
 
@@ -166,6 +168,48 @@ export function evaluateCancellation(input: CancellationInput): CancellationEval
     eligible: false,
     code: "UNSUPPORTED_STATUS",
     reason: "Booking status does not allow cancellation.",
+  };
+}
+
+/**
+ * Operational cancellation used by admin/super_admin booking management:
+ * staff may cancel pending or confirmed bookings for operational reasons
+ * (including inside the passenger cutoff). The action is audited by callers.
+ */
+export function evaluateOperationalCancellation(
+  input: CancellationInput,
+): CancellationEvaluation {
+  if (
+    input.status === "cancelled" ||
+    input.status === "expired" ||
+    input.status === "pending_payment"
+  ) {
+    return evaluateCancellation(input);
+  }
+
+  if (input.status !== "confirmed") {
+    return evaluateCancellation(input);
+  }
+
+  const now = input.now ?? new Date();
+  const windowHours = input.windowHours ?? CANCELLATION_WINDOW_HOURS;
+  const departureAt = input.departureAt ? new Date(input.departureAt) : null;
+  const hoursBeforeDeparture =
+    departureAt && !Number.isNaN(departureAt.getTime())
+      ? Math.round(((departureAt.getTime() - now.getTime()) / (60 * 60 * 1000)) * 100) / 100
+      : null;
+  const paid = input.paymentStatus === "paid";
+
+  return {
+    eligible: true,
+    code: "ELIGIBLE",
+    reason: paid
+      ? "Eligible for operational cancellation. A refund request will be created."
+      : "Eligible for operational cancellation.",
+    refundPolicy: paid ? "refund_requested" : "not_applicable",
+    refundEligible: paid,
+    hoursBeforeDeparture,
+    windowHours,
   };
 }
 

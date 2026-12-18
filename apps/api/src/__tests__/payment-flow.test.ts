@@ -22,6 +22,8 @@ import { SeatModel } from "../models/seat.model";
 import { StationModel } from "../models/station.model";
 import { RouteModel } from "../models/route.model";
 import { TrainModel } from "../models/train.model";
+import { AuditLogModel } from "../models/audit-log.model";
+import { SystemSettingModel } from "../models/system-setting.model";
 import { handlePaymentWebhook, verifyPaymentForOwner } from "../modules/payments/payment.service";
 import { signWebhookPayload } from "../modules/payments/payment.rules";
 import { hashQrPayload, qrPayloadForTicket } from "../modules/tickets/ticket.service";
@@ -50,6 +52,8 @@ const STORE_KEYS = [
   "stations",
   "routes",
   "trains",
+  "auditLogs",
+  "settings",
 ] as const;
 
 type StoreKey = (typeof STORE_KEYS)[number];
@@ -69,6 +73,8 @@ const store: Record<StoreKey, Rec[]> = {
   stations: [],
   routes: [],
   trains: [],
+  auditLogs: [],
+  settings: [],
 };
 
 function isOid(value: unknown): value is mongoose.Types.ObjectId {
@@ -853,6 +859,8 @@ before(async () => {
   installModel(StationModel, "stations");
   installModel(RouteModel, "routes");
   installModel(TrainModel, "trains");
+  installModel(AuditLogModel, "auditLogs");
+  installModel(SystemSettingModel, "settings", [["key"]]);
   patch(mongoose, "startSession", async () => makeFakeSession());
 
   await new Promise<void>((resolve) => {

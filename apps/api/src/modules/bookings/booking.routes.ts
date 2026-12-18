@@ -5,37 +5,33 @@ import { requireAuth } from "../../middlewares/auth";
 import { requireRole } from "../../middlewares/rbac";
 import { validateBody, validateQuery } from "../../middlewares/validate";
 import { AppError } from "../../lib/errors";
-import { canAccessOwnedResource } from "../../lib/access";
 import { paginationMeta, paginationSkip } from "../../lib/pagination";
 import { BookingModel } from "../../models/booking.model";
 import { PassengerModel } from "../../models/passenger.model";
-import { PaymentModel } from "../../models/payment.model";
-import { RefundModel } from "../../models/refund.model";
 import { SeatAllocationModel } from "../../models/seat-allocation.model";
 import { ServiceOccurrenceModel } from "../../models/service-occurrence.model";
 import { SeatModel } from "../../models/seat.model";
 import { RouteModel } from "../../models/route.model";
 import { StationModel } from "../../models/station.model";
-import { TicketModel } from "../../models/ticket.model";
 import { cancelBookingSchema, createBookingSchema, myBookingsQuerySchema } from "./booking.schema";
 import {
   CURRENCY,
-  evaluateCancellation,
   fareForSeat,
   isTransientTxError,
   makeBookingRef,
-  refundStatusAfterCancel,
 } from "./booking.rules";
 import { enrichBookings, type BookingLike } from "./booking.enrich";
-import { issueTicketForBooking } from "../tickets/ticket.service";
-import { serializeRefund, type RefundLike } from "../refunds/refund.service";
+import {
+  cancelBookingByActor,
+  expirePendingBookingsForUser,
+  getBookingDetailForActor,
+} from "./booking.service";
+import { getSettingValue } from "../settings/setting.service";
 
 export { fareForSeat, makeBookingRef, isTransientTxError };
 
 export const bookingsRouter = Router();
 bookingsRouter.use(requireAuth);
-
-const HOLD_MINUTES = 10;
 
 type Occ = {
   _id: mongoose.Types.ObjectId;
@@ -69,47 +65,6 @@ async function expireStaleHoldsForSeats(
     { occurrenceId, status: "pending_payment", holdExpiresAt: { $lte: now } },
     { $set: { status: "expired", paymentStatus: "unpaid" } },
     { session },
-  );
-}
-
-async function expireBookingIfNeeded(booking: {
-  _id: mongoose.Types.ObjectId;
-  status: string;
-  holdExpiresAt: Date | string;
-}) {
-  if (booking.status !== "pending_payment") return booking;
-  if (new Date(booking.holdExpiresAt).getTime() > Date.now()) return booking;
-  const now = new Date();
-  await SeatAllocationModel.updateMany(
-    { bookingId: booking._id, status: "held", holdExpiresAt: { $lte: now } },
-    { $set: { status: "expired", releasedAt: now } },
-  );
-  const updated = await BookingModel.findOneAndUpdate(
-    { _id: booking._id, status: "pending_payment" },
-    { $set: { status: "expired", paymentStatus: "unpaid" } },
-    { new: true },
-  ).lean();
-  return updated ?? { ...booking, status: "expired", paymentStatus: "unpaid" };
-}
-
-async function expirePendingBookingsForUser(userId: string) {
-  const now = new Date();
-  const pending = await BookingModel.find({
-    userId,
-    status: "pending_payment",
-    holdExpiresAt: { $lte: now },
-  })
-    .select("_id")
-    .lean();
-  if (pending.length === 0) return;
-  const ids = pending.map((b) => b._id);
-  await SeatAllocationModel.updateMany(
-    { bookingId: { $in: ids }, status: "held" },
-    { $set: { status: "expired", releasedAt: now } },
-  );
-  await BookingModel.updateMany(
-    { _id: { $in: ids }, status: "pending_payment" },
-    { $set: { status: "expired", paymentStatus: "unpaid" } },
   );
 }
 
@@ -216,7 +171,8 @@ bookingsRouter.post(
     const distance = toStop.stopOrder - fromStop.stopOrder;
     const totalAmountMinor = seatDocs.reduce((sum, s) => sum + fareForSeat(s.classCode, distance), 0);
     const now = new Date();
-    const holdExpiresAt = new Date(now.getTime() + HOLD_MINUTES * 60 * 1000);
+    const holdMinutes = await getSettingValue<number>("booking.holdMinutes");
+    const holdExpiresAt = new Date(now.getTime() + holdMinutes * 60 * 1000);
 
     const run = async () => {
       const session = await mongoose.startSession();
@@ -442,70 +398,12 @@ bookingsRouter.get(
 bookingsRouter.get(
   "/:id",
   asyncHandler(async (req, res) => {
-    if (!mongoose.isValidObjectId(req.params.id)) {
-      throw new AppError({ statusCode: 400, code: "VALIDATION_ERROR", message: "Invalid booking id" });
-    }
-    const found = await BookingModel.findById(req.params.id).lean<BookingLike>();
-    if (!found) {
-      throw new AppError({ statusCode: 404, code: "NOT_FOUND", message: "Booking not found" });
-    }
-    if (!canAccessOwnedResource(req.authUser!, found, { allowAdmin: true })) {
-      throw new AppError({
-        statusCode: 403,
-        code: "FORBIDDEN",
-        message: "You do not have access to this booking",
-      });
-    }
-
-    const booking = (await expireBookingIfNeeded(found)) as BookingLike;
-    const [enrichedBooking] = await enrichBookings([booking]);
-
-    type TicketSummary = {
-      _id: mongoose.Types.ObjectId;
-      ticketRef: string;
-      bookingId: mongoose.Types.ObjectId;
-      status: string;
-      issuedAt: Date;
-    };
-    let ticket: TicketSummary | null = await TicketModel.findOne({ bookingId: found._id })
-      .select("ticketRef bookingId status issuedAt")
-      .lean<TicketSummary>();
-    if (!ticket && enrichedBooking.status === "confirmed") {
-      const issued = await issueTicketForBooking(enrichedBooking);
-      if (issued) {
-        ticket = {
-          _id: issued._id,
-          ticketRef: issued.ticketRef,
-          bookingId: issued.bookingId,
-          status: issued.status,
-          issuedAt: issued.issuedAt,
-        };
-      }
-    }
-
-    const [passengers, allocations, refund] = await Promise.all([
-      PassengerModel.find({ bookingId: found._id }).lean(),
-      SeatAllocationModel.find({ bookingId: found._id })
-        .select("seatId status holdExpiresAt fromStopOrder toStopOrder")
-        .lean(),
-      RefundModel.findOne({ bookingId: found._id }).lean<RefundLike>(),
-    ]);
-
-    res.status(200).json({
-      data: {
-        booking: enrichedBooking,
-        passengers,
-        allocations,
-        seats: enrichedBooking.seats.map((s) => ({
-          _id: s.seatId,
-          coachCode: s.coachCode,
-          seatNumber: s.seatNumber,
-          classCode: s.classCode,
-        })),
-        ticket,
-        refund: serializeRefund(refund),
-      },
-    });
+    const detail = await getBookingDetailForActor(
+      req.params.id,
+      { id: req.authUser!.id, role: req.authUser!.role },
+      { allowAdmin: true },
+    );
+    res.status(200).json({ data: detail });
   }),
 );
 
@@ -514,150 +412,14 @@ bookingsRouter.post(
   requireRole("passenger"),
   validateBody(cancelBookingSchema),
   asyncHandler(async (req, res) => {
-    if (!mongoose.isValidObjectId(req.params.id)) {
-      throw new AppError({ statusCode: 400, code: "VALIDATION_ERROR", message: "Invalid booking id" });
-    }
     const reason = (req.body as { reason?: string }).reason;
-
-    const session = await mongoose.startSession();
-    let expiredHoldReason: string | null = null;
-    try {
-      let resultBooking: unknown;
-      await session.withTransaction(async () => {
-        const booking = await BookingModel.findById(req.params.id).session(session);
-        if (!booking) {
-          throw new AppError({ statusCode: 404, code: "NOT_FOUND", message: "Booking not found" });
-        }
-        if (!canAccessOwnedResource(req.authUser!, booking, { allowAdmin: false })) {
-          throw new AppError({
-            statusCode: 403,
-            code: "FORBIDDEN",
-            message: "You do not have access to this booking",
-          });
-        }
-
-        const occurrence = await ServiceOccurrenceModel.findById(booking.occurrenceId)
-          .session(session)
-          .lean<Occ>();
-        if (!occurrence) {
-          throw new AppError({ statusCode: 404, code: "NOT_FOUND", message: "Occurrence not found" });
-        }
-
-        const now = new Date();
-        const evaluation = evaluateCancellation({
-          status: booking.status,
-          paymentStatus: booking.paymentStatus,
-          holdExpiresAt: booking.holdExpiresAt,
-          departureAt: occurrence.departureAt,
-          now,
-        });
-
-        if (!evaluation.eligible) {
-          if (evaluation.code === "HOLD_EXPIRED") {
-            // Persist expiry state, then surface the business error after commit.
-            booking.status = "expired";
-            booking.paymentStatus = "unpaid";
-            await booking.save({ session });
-            await SeatAllocationModel.updateMany(
-              { bookingId: booking._id, status: "held" },
-              { $set: { status: "expired", releasedAt: now } },
-              { session },
-            );
-            expiredHoldReason = evaluation.reason;
-            return;
-          }
-          throw new AppError({
-            statusCode: 422,
-            code: "BUSINESS_RULE_VIOLATION",
-            message: evaluation.reason,
-          });
-        }
-
-        const nextRefundStatus = refundStatusAfterCancel({
-          status: booking.status as "pending_payment" | "confirmed",
-          paymentStatus: booking.paymentStatus,
-        });
-
-        // Close any open payment attempt when the booking is cancelled.
-        await PaymentModel.updateMany(
-          { bookingId: booking._id, status: "initiated" },
-          { $set: { status: "cancelled", failureReason: "Booking cancelled" } },
-          { session },
-        );
-
-        let refundRecord: unknown = null;
-        if (nextRefundStatus === "requested") {
-          const existingRefund = await RefundModel.findOne({ bookingId: booking._id })
-            .session(session)
-            .lean<RefundLike>();
-          if (existingRefund) {
-            // Defensive: a refund record should not exist before cancellation.
-            throw new AppError({
-              statusCode: 409,
-              code: "CONFLICT",
-              message: "A refund record already exists for this booking",
-            });
-          }
-          const paidPayment = await PaymentModel.findOne({
-            bookingId: booking._id,
-            status: "paid",
-          })
-            .sort({ verifiedAt: -1 })
-            .session(session)
-            .lean<{ _id: mongoose.Types.ObjectId; amount: number; currency: string }>();
-          const [created] = await RefundModel.create(
-            [
-              {
-                bookingId: booking._id,
-                paymentId: paidPayment?._id ?? null,
-                userId: booking.userId,
-                amount: paidPayment?.amount ?? booking.totalAmountMinor ?? 0,
-                currency: paidPayment?.currency ?? booking.currency ?? CURRENCY,
-                status: "requested",
-                reason: reason ?? "Booking cancelled before departure",
-              },
-            ],
-            { session },
-          );
-          refundRecord = created;
-        }
-
-        booking.status = "cancelled";
-        booking.cancelledAt = now;
-        booking.cancelledBy = new mongoose.Types.ObjectId(req.authUser!.id);
-        booking.cancelReason = reason;
-        booking.refundStatus = nextRefundStatus;
-        await booking.save({ session });
-
-        await SeatAllocationModel.updateMany(
-          { bookingId: booking._id, status: { $in: ["held", "confirmed"] } },
-          { $set: { status: "released", releasedAt: now } },
-          { session },
-        );
-
-        await TicketModel.updateMany(
-          { bookingId: booking._id, status: "active" },
-          { $set: { status: "cancelled" } },
-          { session },
-        );
-
-        resultBooking = {
-          ...booking.toObject(),
-          cancellation: evaluation,
-          refund: refundRecord ? serializeRefund(refundRecord as RefundLike) : null,
-        };
-      });
-
-      if (expiredHoldReason) {
-        throw new AppError({
-          statusCode: 422,
-          code: "BUSINESS_RULE_VIOLATION",
-          message: expiredHoldReason,
-        });
-      }
-      res.status(200).json({ data: { booking: resultBooking } });
-    } finally {
-      await session.endSession();
-    }
+    const result = await cancelBookingByActor({
+      bookingId: req.params.id,
+      actor: { id: req.authUser!.id, role: req.authUser!.role },
+      mode: "owner",
+      reason,
+      requestId: req.requestId,
+    });
+    res.status(200).json({ data: { booking: result.booking } });
   }),
 );
