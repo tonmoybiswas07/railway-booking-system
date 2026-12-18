@@ -5,6 +5,7 @@ import { requireAuth } from "../../middlewares/auth";
 import { requireRole } from "../../middlewares/rbac";
 import { validateBody, validateQuery } from "../../middlewares/validate";
 import { AppError } from "../../lib/errors";
+import { escapeRegex } from "../../lib/regex";
 import { TrainModel } from "../../models/train.model";
 import { ScheduleModel } from "../../models/schedule.model";
 import { trainBodySchema, trainQuerySchema, trainUpdateSchema } from "./train.schema";
@@ -26,7 +27,13 @@ adminTrainsRouter.post("/", validateBody(trainBodySchema), asyncHandler(async (r
 adminTrainsRouter.get("/", validateQuery(trainQuerySchema), asyncHandler(async (req, res) => {
   const { page, limit, q, isActive } = req.query as unknown as { page: number; limit: number; q?: string; isActive?: string };
   const filter: Record<string, unknown> = {};
-  if (q) filter.$or = [{ name: { $regex: q, $options: "i" } }, { trainNumber: { $regex: q, $options: "i" } }];
+  if (q) {
+    const pattern = escapeRegex(q);
+    filter.$or = [
+      { name: { $regex: pattern, $options: "i" } },
+      { trainNumber: { $regex: pattern, $options: "i" } },
+    ];
+  }
   if (isActive !== undefined) filter.isActive = isActive === "true";
   const total = await TrainModel.countDocuments(filter);
   const data = await TrainModel.find(filter).sort({ trainNumber: 1 }).skip((page - 1) * limit).limit(limit);

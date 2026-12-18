@@ -8,7 +8,12 @@ import { RefundModel } from "../../models/refund.model";
 import { SeatAllocationModel } from "../../models/seat-allocation.model";
 import { ServiceOccurrenceModel } from "../../models/service-occurrence.model";
 import { TicketModel } from "../../models/ticket.model";
-import { enrichBookings, type BookingLike, type EnrichedBooking } from "./booking.enrich";
+import {
+  enrichBookings,
+  stripBookingSecrets,
+  type BookingLike,
+  type EnrichedBooking,
+} from "./booking.enrich";
 import { issueTicketForBooking } from "../tickets/ticket.service";
 import { serializeRefund, type RefundLike } from "../refunds/refund.service";
 import {
@@ -331,7 +336,9 @@ export async function cancelBookingByActor(input: {
           );
         }
 
-        const bookingObject = booking.toObject() as unknown as BookingLike;
+        const bookingObject = stripBookingSecrets(
+          booking.toObject() as unknown as BookingLike,
+        );
         result = {
           booking: {
             ...bookingObject,

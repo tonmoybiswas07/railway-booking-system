@@ -64,11 +64,17 @@ export function validateVerifiedPayment(
   if ((input.verifiedCurrency ?? "").trim().toUpperCase() !== input.expectedCurrency.trim().toUpperCase()) {
     return { ok: false, reason: "Payment currency does not match the booking currency" };
   }
-  if (input.expectedOrderId && input.verifiedOrderId != null && input.verifiedOrderId !== input.expectedOrderId) {
-    return { ok: false, reason: "Provider transaction reference mismatch" };
+  if (input.expectedOrderId) {
+    const verifiedOrderId = (input.verifiedOrderId ?? "").trim();
+    if (!verifiedOrderId || verifiedOrderId !== input.expectedOrderId) {
+      return { ok: false, reason: "Provider transaction reference mismatch" };
+    }
   }
-  if (input.expectedStoreId && input.verifiedStoreId != null && input.verifiedStoreId !== input.expectedStoreId) {
-    return { ok: false, reason: "Provider store mismatch" };
+  if (input.expectedStoreId) {
+    const verifiedStoreId = (input.verifiedStoreId ?? "").trim();
+    if (!verifiedStoreId || verifiedStoreId !== input.expectedStoreId) {
+      return { ok: false, reason: "Provider store mismatch" };
+    }
   }
   return { ok: true };
 }

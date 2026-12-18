@@ -85,6 +85,16 @@ export type EnrichedBooking = BookingLike & {
 };
 
 /**
+ * Removes server internals (idempotency keys) from booking objects before they
+ * are serialized to any API response.
+ */
+export function stripBookingSecrets<T extends BookingLike>(booking: T): T {
+  const copy: Record<string, unknown> = { ...booking };
+  delete copy.idempotencyKey;
+  return copy as T;
+}
+
+/**
  * Batch-loads journey, station, train, seat and cancellation information for
  * booking records. Keeps passenger booking responses self-contained without
  * duplicating fare/eligibility rules on the frontend.
@@ -141,7 +151,7 @@ export async function enrichBookings<T extends BookingLike>(bookings: T[]): Prom
   const seatMap = toMap(seats);
 
   return bookings.map((booking) => {
-    const base = { ...booking } as T & EnrichedBooking;
+    const base = stripBookingSecrets(booking) as T & EnrichedBooking;
     const occ = occMap.get(booking.occurrenceId.toString());
     const stationFrom = stationMap.get(booking.fromStationId.toString());
     const stationTo = stationMap.get(booking.toStationId.toString());

@@ -6,6 +6,7 @@ import { requireRole } from "../../middlewares/rbac";
 import { validateBody, validateQuery } from "../../middlewares/validate";
 import { AppError } from "../../lib/errors";
 import { paginationMeta, paginationSkip } from "../../lib/pagination";
+import { escapeRegex } from "../../lib/regex";
 import { UserModel, toSafeUser } from "../../models/user.model";
 import { SessionModel } from "../../models/session.model";
 import {
@@ -116,10 +117,11 @@ adminUsersRouter.get(
     if (effectiveRole) filter.role = effectiveRole;
     if (status) filter.status = status;
     if (q) {
+      const pattern = escapeRegex(q);
       filter.$or = [
-        { name: { $regex: q, $options: "i" } },
-        { email: { $regex: q, $options: "i" } },
-        { phone: { $regex: q, $options: "i" } },
+        { name: { $regex: pattern, $options: "i" } },
+        { email: { $regex: pattern, $options: "i" } },
+        { phone: { $regex: pattern, $options: "i" } },
       ];
     }
     const total = await UserModel.countDocuments(filter);

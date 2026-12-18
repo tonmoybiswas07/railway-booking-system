@@ -1,12 +1,12 @@
 # Project Status — Railway Ticket Booking System
 
 ## Date
-- 2026-12-18 (Admin & Super Admin Dashboards milestone implemented after Payment Integration & Digital Ticket Management)
+- 2026-12-18 (QA, Integration & Security Verification milestone after Admin & Super Admin Dashboards)
 
 ## Summary
-- **Implementation:** foundation + authentication/RBAC + railway core management + train search/seat availability + seat booking/reservation engine + Passenger Dashboard + payment gateway integration (test sandbox + SSLCommerz adapter), server-verified webhooks, digital ticket QR verification, cancellation/refund tracking with admin refund UI, admin operations dashboard and super-admin account/audit/settings management.
+- **Implementation:** foundation + authentication/RBAC + railway core management + train search/seat availability + seat booking/reservation engine + Passenger Dashboard + payment gateway integration (test sandbox + SSLCommerz adapter), server-verified webhooks, digital ticket QR verification, cancellation/refund tracking with admin refund UI, admin operations dashboard and super-admin account/audit/settings management, plus full passenger/admin/super-admin/security QA verification (91 API tests passing).
 - **Production ready:** no.
-- **Next milestone:** real payment provider go-live remains gated on explicit sandbox approval/credentials; API spec/docs alignment and production environment verification remain pending.
+- **Next milestone:** resolve pre-production security/integration gaps (CSRF protection, account lockout/distributed rate limiting, production secret fail-fast), validate transactions/concurrency on a real MongoDB replica set and live SSLCommerz sandbox with approved credentials, and add browser E2E coverage.
 
 ## Completed
 
@@ -26,8 +26,9 @@
 ## Verification results (current — 2026-12-18)
 - `npm run typecheck` ✅ (shared + api + web)
 - `npm run lint` ✅ (shared + api + web; no ESLint warnings/errors)
-- `npm run test -w @railway/api` ✅ (79 passed, 0 failed; includes payment rules, route/webhook/refund integration tests and 13 admin/super-admin dashboard tests)
-- `npm run build` ✅ (shared + api + web production build; all admin dashboard/operations pages compiled)
+- `npm run test -w @railway/api` ✅ (91 passed, 0 failed; 79 existing tests + 12 new QA tests: 4 passenger journey, 4 admin/super-admin workflows, 4 security/RBAC/IDOR/webhook/concurrency)
+- `npm run build` ✅ (shared + api + web production build; 28 routes compiled, all passenger/admin/operations pages build)
+- `npm run format` ⚠️ (pre-existing style warnings in 152 files, mostly existing docs including `docs/PROJECT_STATUS.md`; new QA test/source files and new QA/Security reports are Prettier-clean; existing files not reformatted to avoid unrelated churn)
 
 ### Railway Core Management (this milestone)
 - **Stations:** admin CRUD + soft-deactivate when referenced, public list/detail, search/filter/pagination, unique code enforcement.
@@ -92,6 +93,15 @@
 - **Frontend admin UI:** responsive admin shell/sidebar with operational links and super_admin-only links (Admin accounts, Audit logs, Settings). Pages: `/admin` overview (stat cards, navy revenue snapshot, super-admin system block, recent bookings, pending cancellations), `/admin/bookings` filters/search/pagination, `/admin/bookings/[id]` detail + operational cancel modal with required reason, `/admin/payments` safe transaction/refund tracking, `/admin/passengers` search/status list, `/admin/passengers/[id]` support form + booking history + activation/deactivation/lock confirmation, `/admin/users` create admin form + filters + edit modal + confirm dialogs for role/status changes, `/admin/audit-logs` filters + expandable before/after/metadata JSON, `/admin/settings` numeric validation + change confirmation. Super-admin pages are additionally guarded in the UI; all pages have loading/empty/error/retry/success states in the approved ivory/navy/coral design.
 - **Tests:** new `apps/api/src/__tests__/admin-dashboard.test.ts` adds 13 route/service tests using the fake-Mongoose transactional harness (extended with `auditLogs`, `settings`, regex and `$or` filtering) covering auth/RBAC for admin vs super-admin endpoints, admin account creation/audit/escalation rejection, admin-scoped user APIs, role/status protections and last-active-super_admin blocking, booking list/search/filter/detail, operational cancellation override + audit, safe payment listing/filtering, refund permissions/idempotency/audit, passenger support/search/history/passenger-only restriction, dashboard totals/revenue/system visibility, settings validation/persistence/audit and dynamic cancellation-window rules.
 
+### QA, Integration & Security Verification (this milestone — 2026-12-18)
+- **Scope:** full QA/integration pass across passenger journey, admin workflows, super-admin workflows, frontend/backend integration, validation/error contracts, MongoDB consistency (in-memory transactional harness), booking/payment transitions and security (auth/session, RBAC, IDOR, privilege escalation, webhooks, sensitive data, inventory concurrency).
+- **New test suites:** `qa-passenger-journey.test.ts` (4), `qa-admin-workflows.test.ts` (4), `qa-security.test.ts` (4) driving the real Express app with the shared fake-Mongoose transactional harness; total API tests now **91 passed / 0 failed**.
+- **Confirmed bugs fixed:** stripped internal `idempotencyKey` from all booking responses (`stripBookingSecrets`); moved `requestId` middleware before body parsers so malformed-JSON errors include requestId (no stack); escaped regex search input (`q`) for stations/trains/routes/admin users via `lib/regex.ts`; made `validateVerifiedPayment` fail closed on missing/mismatched order reference or store; made last-active-`super_admin` protection and managed user/role updates transaction-safe with blocked-attempt audit logs; added occurrence `bookingLockVersion` write-lock bump in booking transactions and expanded stale-hold cleanup across stale pending bookings/allocations.
+- **Security result:** no remaining known auth bypass, IDOR, privilege escalation, webhook signature bypass or internals leak in the tested surface. Open pre-production gaps documented: CSRF protection for cookie-auth mutations, account lockout/cooldown + distributed rate-limit store, production fail-fast on default secrets, real replica-set concurrency validation, live SSLCommerz sandbox verification (plus low-risk session/password hardening).
+- **Frontend/backend integration:** checked `apps/web/src/lib/api.ts` (`credentials: "include"`, JSON error handling, configurable `NEXT_PUBLIC_API_BASE_URL`), auth helpers and all referenced passenger/admin API paths against mounted API routes; typecheck/lint/Next production build pass. No browser E2E framework is installed — UI flows verified via API integration tests, route-path inspection and build checks.
+- **Reports:** [docs/QA_TEST_REPORT.md](QA_TEST_REPORT.md) and [docs/SECURITY_AUDIT.md](SECURITY_AUDIT.md) created.
+- **Repository state:** changes remain uncommitted on `main` (baseline commit `0354ccd`); nothing committed or deployed.
+
 ## Previous milestone verification results (2026-12-17)
 - `npm run typecheck` ✅
 - `npm run lint` ✅
@@ -99,22 +109,32 @@
 - `npm run build` ✅ (shared + api + web; search, seat-selection, booking confirmation, and bookings list pages built)
 
 ## Not implemented yet
-- Password reset flow (no email provider/endpoint finalized; conditional)
+- CSRF protection for cookie-authenticated state-changing requests (documented requirement in `docs/authentication.md`; gaps in `docs/SECURITY_AUDIT.md` #1)
+- Account lockout/cooldown after repeated failed logins and shared/distributed rate-limit store (documented requirement; gap #3)
+- Production-only env guard rejecting default `AUTH_SECRET`/`PAYMENT_WEBHOOK_SECRET` placeholders (gap #4)
+- Password reset flow and email verification (no email provider/endpoint finalized; conditional)
 - Real SSLCommerz sandbox/live integration smoke test with approved credentials (adapter + mocked validation tests implemented; `PAYMENT_PROVIDER=test` remains default)
+- Full DB-backed integration/concurrency tests on a real MongoDB replica set (parallel double-booking/write-conflict/stale-hold/last-super_admin race validation; current tests use in-memory transactional harness)
+- Browser E2E test framework (Playwright/Cypress not installed; UI verified via API tests, route inspection and production build)
 - Background/cron hold-expiry job (not needed on Vercel; lazy expiry implemented)
-- Full DB-backed integration/e2e tests for real Mongo transactions/concurrency (no local/Atlas replica set verified in this environment; route/service tests use in-memory transactional harness)
 - OpenAPI spec (`docs/api/openapi.yaml`) and `tickets` collection spec in `docs/database/collections.md`
 - Advanced analytics exports/scheduled reports and real-time notification delivery beyond the admin dashboard summary
 
 ## Remaining blockers / decisions
-1. Confirm auth mechanism decision in docs (custom cookie session implemented as MVP).
-2. Confirm SSLCommerz sandbox credentials and go-live approval (adapter + HMAC test provider implemented; real payments remain gated).
-3. Create/approve `docs/api/openapi.yaml`.
-4. Add missing `tickets` collection spec to `docs/database/collections.md`.
-5. Approve/create UI/provider/deployment decision docs in repo.
-6. Confirm provisional fare model/currency (`BDT`, class-multiplier by stop distance) or replace with approved fare rules.
-7. Approve Vercel layout (same-origin vs split projects).
+1. Implement and verify CSRF protection for cookie-auth mutations before production (see `docs/SECURITY_AUDIT.md`).
+2. Add account lockout/cooldown + distributed rate limiting with trusted-proxy config.
+3. Validate booking/role transactions and concurrency against a real MongoDB Atlas replica set.
+4. Confirm SSLCommerz sandbox credentials and go-live approval; run live sandbox verification before enabling `PAYMENT_PROVIDER=sslcommerz`.
+5. Add production env fail-fast for default/placeholder auth and payment secrets.
+6. Confirm auth mechanism decision in docs (custom cookie session implemented as MVP; Cookie CSRF gap must be closed).
+7. Create/approve `docs/api/openapi.yaml`.
+8. Add missing `tickets` collection spec to `docs/database/collections.md`.
+9. Approve/create UI/provider/deployment decision docs in repo.
+10. Confirm provisional fare model/currency (`BDT`, class-multiplier by stop distance) or replace with approved fare rules.
+11. Approve Vercel layout (same-origin vs split projects) and preview/production isolation.
 
 ## Notes
 - No secrets committed. `.env.example` includes auth/session and payment provider variables (placeholder values only).
 - Existing docs were not overwritten blindly; status updated only.
+- QA/testing changes are uncommitted on `main` (baseline `0354ccd`); not committed or deployed.
+- Test reports: `docs/QA_TEST_REPORT.md`, `docs/SECURITY_AUDIT.md`.

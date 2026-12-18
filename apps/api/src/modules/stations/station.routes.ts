@@ -5,6 +5,7 @@ import { requireAuth } from "../../middlewares/auth";
 import { requireRole } from "../../middlewares/rbac";
 import { validateBody, validateQuery } from "../../middlewares/validate";
 import { AppError } from "../../lib/errors";
+import { escapeRegex } from "../../lib/regex";
 import { StationModel } from "../../models/station.model";
 import { RouteModel } from "../../models/route.model";
 import { stationBodySchema, stationQuerySchema, stationUpdateSchema } from "./station.schema";
@@ -15,7 +16,14 @@ export const adminStationsRouter = Router();
 stationsRouter.get("/", validateQuery(stationQuerySchema), asyncHandler(async (req, res) => {
   const { page, limit, q, isActive } = req.query as unknown as { page: number; limit: number; q?: string; isActive?: string };
   const filter: Record<string, unknown> = {};
-  if (q) filter.$or = [{ name: { $regex: q, $options: "i" } }, { code: { $regex: q, $options: "i" } }, { city: { $regex: q, $options: "i" } }];
+  if (q) {
+    const pattern = escapeRegex(q);
+    filter.$or = [
+      { name: { $regex: pattern, $options: "i" } },
+      { code: { $regex: pattern, $options: "i" } },
+      { city: { $regex: pattern, $options: "i" } },
+    ];
+  }
   if (isActive !== undefined) filter.isActive = isActive === "true";
   const total = await StationModel.countDocuments(filter);
   const data = await StationModel.find(filter).sort({ name: 1 }).skip((page - 1) * limit).limit(limit);

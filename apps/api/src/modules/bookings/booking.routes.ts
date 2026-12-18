@@ -20,7 +20,7 @@ import {
   isTransientTxError,
   makeBookingRef,
 } from "./booking.rules";
-import { enrichBookings, type BookingLike } from "./booking.enrich";
+import { enrichBookings, stripBookingSecrets, type BookingLike } from "./booking.enrich";
 import {
   cancelBookingByActor,
   expirePendingBookingsForUser,
@@ -47,25 +47,42 @@ type Occ = {
 async function expireStaleHoldsForSeats(
   occurrenceId: string,
   seatIds: mongoose.Types.ObjectId[],
-  session?: mongoose.ClientSession,
+  session: mongoose.ClientSession,
 ) {
   const now = new Date();
-  const filter = {
+  const staleBookings = await BookingModel.find({
     occurrenceId,
-    seatId: { $in: seatIds },
-    status: "held",
+    status: "pending_payment",
     holdExpiresAt: { $lte: now },
-  };
+  })
+    .select("_id")
+    .session(session)
+    .lean<Array<{ _id: mongoose.Types.ObjectId }>>();
+  const staleBookingIds = staleBookings.map((b) => b._id);
+
+  const allocationFilters: Record<string, unknown>[] = [
+    {
+      occurrenceId,
+      seatId: { $in: seatIds },
+      status: "held",
+      holdExpiresAt: { $lte: now },
+    },
+  ];
+  if (staleBookingIds.length > 0) {
+    allocationFilters.push({ bookingId: { $in: staleBookingIds }, status: "held" });
+  }
   await SeatAllocationModel.updateMany(
-    filter,
+    { $or: allocationFilters },
     { $set: { status: "expired", releasedAt: now } },
     { session },
   );
-  await BookingModel.updateMany(
-    { occurrenceId, status: "pending_payment", holdExpiresAt: { $lte: now } },
-    { $set: { status: "expired", paymentStatus: "unpaid" } },
-    { session },
-  );
+  if (staleBookingIds.length > 0) {
+    await BookingModel.updateMany(
+      { _id: { $in: staleBookingIds }, status: "pending_payment" },
+      { $set: { status: "expired", paymentStatus: "unpaid" } },
+      { session },
+    );
+  }
 }
 
 bookingsRouter.post(
@@ -98,7 +115,12 @@ bookingsRouter.post(
 
     const existing = await BookingModel.findOne({ userId, idempotencyKey }).lean();
     if (existing) {
-      res.status(200).json({ data: { booking: existing, idempotent: true } });
+      res.status(200).json({
+        data: {
+          booking: stripBookingSecrets(existing as unknown as BookingLike),
+          idempotent: true,
+        },
+      });
       return;
     }
 
@@ -179,6 +201,15 @@ bookingsRouter.post(
       try {
         let createdBooking: unknown;
         await session.withTransaction(async () => {
+          // Serialize booking creation per occurrence by committing a write to
+          // the occurrence document before checking seat conflicts. Concurrent
+          // transactions hit a write conflict on this document and retry.
+          await ServiceOccurrenceModel.updateOne(
+            { _id: occurrenceId },
+            { $inc: { bookingLockVersion: 1 } },
+            { session },
+          );
+
           // expire stale holds for selected seats inside tx
           await expireStaleHoldsForSeats(
             occurrenceId,
@@ -261,7 +292,7 @@ bookingsRouter.post(
             { session },
           );
 
-          createdBooking = booking.toObject();
+          createdBooking = stripBookingSecrets(booking.toObject() as BookingLike);
         });
         return createdBooking;
       } finally {
@@ -282,7 +313,12 @@ bookingsRouter.post(
         if (dup.code === 11000) {
           const existingBooking = await BookingModel.findOne({ userId, idempotencyKey }).lean();
           if (existingBooking) {
-            res.status(200).json({ data: { booking: existingBooking, idempotent: true } });
+            res.status(200).json({
+              data: {
+                booking: stripBookingSecrets(existingBooking as unknown as BookingLike),
+                idempotent: true,
+              },
+            });
             return;
           }
         }

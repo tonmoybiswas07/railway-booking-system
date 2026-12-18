@@ -119,6 +119,24 @@ test("paid amount, currency, reference and store must match local payment", () =
     verifiedOrderId: "PAY-2",
   });
   assert.equal(order.ok, false);
+  const missingOrder = validateVerifiedPayment({
+    expectedAmount: 400,
+    expectedCurrency: "BDT",
+    verifiedAmount: 400,
+    verifiedCurrency: "BDT",
+    expectedOrderId: "PAY-1",
+    verifiedOrderId: undefined,
+  });
+  assert.equal(missingOrder.ok, false);
+  const emptyOrder = validateVerifiedPayment({
+    expectedAmount: 400,
+    expectedCurrency: "BDT",
+    verifiedAmount: 400,
+    verifiedCurrency: "BDT",
+    expectedOrderId: "PAY-1",
+    verifiedOrderId: "   ",
+  });
+  assert.equal(emptyOrder.ok, false);
   const store = validateVerifiedPayment({
     expectedAmount: 400,
     expectedCurrency: "BDT",
@@ -128,6 +146,15 @@ test("paid amount, currency, reference and store must match local payment", () =
     verifiedStoreId: "store-b",
   });
   assert.equal(store.ok, false);
+  const missingStore = validateVerifiedPayment({
+    expectedAmount: 400,
+    expectedCurrency: "BDT",
+    verifiedAmount: 400,
+    verifiedCurrency: "BDT",
+    expectedStoreId: "store-a",
+    verifiedStoreId: undefined,
+  });
+  assert.equal(missingStore.ok, false);
   const missingAmount = validateVerifiedPayment({
     expectedAmount: 400,
     expectedCurrency: "BDT",

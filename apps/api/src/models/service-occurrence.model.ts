@@ -9,6 +9,9 @@ const serviceOccurrenceSchema = new Schema(
     status: { type: String, enum: ["scheduled", "cancelled", "completed"], required: true, default: "scheduled" },
     departureAt: { type: Date, required: true },
     arrivalAt: { type: Date, required: true },
+    // Per-occurrence write-lock version bumped inside booking transactions so
+    // concurrent attempts conflict and re-check seat allocations.
+    bookingLockVersion: { type: Number, default: 0, select: false },
   },
   { timestamps: true },
 );

@@ -43,13 +43,13 @@ app.use(
     credentials: true,
   }),
 );
+app.use(requestId);
 const captureRawBody = (req: express.Request, _res: express.Response, buf: Buffer) => {
   if (Buffer.isBuffer(buf) && buf.length > 0) req.rawBody = Buffer.from(buf);
 };
 app.use(express.json({ limit: "1mb", verify: captureRawBody }));
 app.use(express.urlencoded({ extended: false, limit: "1mb", verify: captureRawBody }));
 app.use(cookieParser());
-app.use(requestId);
 
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,

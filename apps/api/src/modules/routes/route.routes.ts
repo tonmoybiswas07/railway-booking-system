@@ -5,6 +5,7 @@ import { requireAuth } from "../../middlewares/auth";
 import { requireRole } from "../../middlewares/rbac";
 import { validateBody, validateQuery } from "../../middlewares/validate";
 import { AppError } from "../../lib/errors";
+import { escapeRegex } from "../../lib/regex";
 import { RouteModel } from "../../models/route.model";
 import { StationModel } from "../../models/station.model";
 import { ScheduleModel } from "../../models/schedule.model";
@@ -36,7 +37,13 @@ adminRoutesRouter.post("/", validateBody(routeBodySchema), asyncHandler(async (r
 adminRoutesRouter.get("/", validateQuery(routeQuerySchema), asyncHandler(async (req, res) => {
   const { page, limit, q, isActive } = req.query as unknown as { page: number; limit: number; q?: string; isActive?: string };
   const filter: Record<string, unknown> = {};
-  if (q) filter.$or = [{ name: { $regex: q, $options: "i" } }, { code: { $regex: q, $options: "i" } }];
+  if (q) {
+    const pattern = escapeRegex(q);
+    filter.$or = [
+      { name: { $regex: pattern, $options: "i" } },
+      { code: { $regex: pattern, $options: "i" } },
+    ];
+  }
   if (isActive !== undefined) filter.isActive = isActive === "true";
   const total = await RouteModel.countDocuments(filter);
   const data = await RouteModel.find(filter).sort({ code: 1 }).skip((page - 1) * limit).limit(limit).populate("stops.stationId", "code name city");
