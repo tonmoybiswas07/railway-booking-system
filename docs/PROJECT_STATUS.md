@@ -1,12 +1,12 @@
 # Project Status — Railway Ticket Booking System
 
 ## Date
-- 2026-12-17 (seat booking & reservation engine milestone implemented)
+- 2026-12-18 (Passenger Dashboard milestone implemented)
 
 ## Summary
-- **Implementation:** foundation + authentication/RBAC + railway core management + train search/seat availability + seat booking/reservation engine implemented.
+- **Implementation:** foundation + authentication/RBAC + railway core management + train search/seat availability + seat booking/reservation engine + Passenger Dashboard (overview, bookings, tickets, payments, profile, cancellation) implemented.
 - **Production ready:** no.
-- **Next milestone:** Payment integration (provider + webhook verification) — only after booking flow is stable and payment contract is confirmed. No payment integration implemented in this stage.
+- **Next milestone:** Payment gateway integration (SSLCommerz initiation + server-side verification/webhook) — no real payment initiation/webhook processing implemented yet; the dashboard currently exposes read-only payment history and refund-status tracking.
 
 ## Completed
 
@@ -23,11 +23,11 @@
 - **Frontend:** login/register pages, auth provider/state, protected route guard, role-aware nav, passenger dashboard, admin page, unauthorized page (Tailwind, railway palette).
 - **Tests:** basic API unit tests for schema validation, role-escalation rejection, password hashing/verification, session token hashing.
 
-## Verification results
-- `npm run typecheck` ✅
-- `npm run lint` ✅
-- `npm run test -w @railway/api` ✅ (27 passed, 0 failed; auth + core-management + search/availability + booking tests)
-- `npm run build` ✅ (shared + api + web; search, seat-selection, booking confirmation, and bookings list pages built)
+## Verification results (current — 2026-12-18)
+- `npm run typecheck` ✅ (shared + api + web)
+- `npm run lint` ✅ (shared + api + web; no ESLint warnings/errors)
+- `npm run test -w @railway/api` ✅ (40 passed, 0 failed; auth, core-management, search/availability, booking, passenger-dashboard, passenger-access tests)
+- `npm run build` ✅ (shared + api + web production build; all dashboard routes compiled)
 
 ### Railway Core Management (this milestone)
 - **Stations:** admin CRUD + soft-deactivate when referenced, public list/detail, search/filter/pagination, unique code enforcement.
@@ -57,14 +57,31 @@
 - **Frontend:** `/search/occurrences/[id]` interactive seat selection + passenger form + reserve action; `/bookings/[id]` confirmation page with server fare, hold countdown/expiry handling, status, seats/passenger details, cancel action; `/bookings` history list with status filter/pagination/cancel.
 - **Tests:** booking schema/fare/idempotency helper/segment-overlap rule unit tests added (no DB-backed transaction integration run in this environment).
 
+### Passenger Dashboard (this milestone — 2026-12-18)
+- **Dashboard overview:** `GET /api/v1/bookings/me/overview` returns passenger statistics (total/pending/confirmed/cancelled/expired bookings, confirmed fare), upcoming journeys (next 5) and recent bookings (5). `/dashboard` page shows profile summary, stats cards, upcoming journeys, recent bookings and ticket/payment counts.
+- **My bookings:** `GET /api/v1/bookings/me` supports `status` and `journeyDate` filters plus pagination, and enriches each booking with journey (train/route/stations/segment times), seats, server-derived `cancellation` eligibility and `refundStatus`. `GET /api/v1/bookings/:id` returns enriched booking + passengers/allocations/seats/ticket (owner passenger or admin). `/dashboard/bookings` (plus legacy `/bookings`) lists bookings with filters, pagination, responsive cards/table, detail links and cancel modal.
+- **My tickets:** new `Ticket` model (unique `ticketRef`, unique `bookingId`, `qrTokenHash`, status) and owner-only endpoints `GET /api/v1/tickets/me`, `GET /api/v1/tickets/:id`. Tickets are issued idempotently (lazily on read and inside cancel flow) for confirmed bookings; deterministic HMAC-signed QR payload `RLT1:<ticketRef>:<sig32>` is returned only to the owner and only its hash is stored. `/dashboard/tickets` lists active tickets with QR preview; `/dashboard/tickets/[id]` shows full e-ticket with QR, print CSS, and printable HTML download.
+- **Payment history:** new `Payment` model + read-only owner-only endpoints `GET /api/v1/payments/me` (status filter + pagination) and `GET /api/v1/payments/:id`, returning transaction reference, amount, status and joined booking `refundStatus` (internal idempotency/event keys never exposed). `/dashboard/payments` shows responsive transaction list with refund status.
+- **Profile management:** `PATCH /api/v1/users/me` restricted to `name`/`phone`; `POST /api/v1/users/me/password` verifies current password (422 on mismatch), validates new password and revokes all other active sessions while keeping the current session. `/dashboard/profile` shows read-only email/role/status and validated profile + password forms.
+- **Cancellation:** implemented shared `booking.rules.ts` policy. Pending-payment bookings cancellable while hold active; confirmed bookings cancellable only >2 hours before departure; eligible paid confirmed cancellation sets `refundStatus="requested"`; unpaid confirmed/pending cancellations set `"not_eligible"`; expired holds are persisted as expired then rejected. Cancellation runs in a transaction, releases allocations and cancels tickets. `/dashboard/bookings/[id]` (plus `/bookings/[id]`) shows eligibility reason and refund status/progress.
+- **Security:** server-side owner checks via `lib/access.ts` (`canAccessOwnedResource`) on booking detail/cancel (owner passenger, admin allowed on detail only per contract), tickets and payments (owner-only, admins denied on passenger ticket/payment endpoints), and all `/me` lists always scope `userId` to the session (strict query schemas reject ownership overrides). Dashboard pages/components live under `apps/web/src/app/dashboard/*` with shared passenger UI components and `RouteGuard`.
+- **Frontend/UI:** responsive sidebar dashboard layout, ivory/navy/coral palette, Georgia display font, booking cards/data tables, loading/empty/error/success states, conditional `no-print` and print styles in `globals.css`, QR rendering client-side via `qrcode` package, ticket download as printable HTML blob.
+- **Tests:** `passenger-dashboard.test.ts` (filter/pagination schemas, ownership helper, cancellation eligibility for pending/confirmed/cutoff/departed/terminal states, ticket ref/QR signing + hashing, profile/password validation) and `passenger-access.test.ts` (route-level: 401 unauthenticated, 403 cross-passenger booking/ticket/payment access, `/bookings/me` session scoping + pagination/filter + query override rejection, ticket owner QR/journey response without hash leakage, profile strict-field update + password change 422/400/200). Uses mocked Mongoose models; no live MongoDB transaction integration test (no local replica set in this environment).
+
+## Previous milestone verification results (2026-12-17)
+- `npm run typecheck` ✅
+- `npm run lint` ✅
+- `npm run test -w @railway/api` ✅ (27 passed, 0 failed; auth + core-management + search/availability + booking tests)
+- `npm run build` ✅ (shared + api + web; search, seat-selection, booking confirmation, and bookings list pages built)
+
 ## Not implemented yet
 - Password reset flow (no email provider/endpoint finalized; conditional)
 - Audit log persistence model (safeguards enforced; audit log collection not yet implemented)
-- Payment initiation/webhook verification (SSLCommerz flow), tickets, refunds
-- Admin booking management endpoints (B4/B5) and admin operational UI
+- Payment gateway initiation + webhook verification/refund processing (SSLCommerz flow); payment history endpoints are read-only over the `Payment` collection
+- Admin booking/payment management endpoints (B4/B5) and admin operational UI
 - Background/cron hold-expiry job (not needed on Vercel; lazy expiry implemented)
 - Full DB-backed integration/e2e tests for real Mongo transactions/concurrency (no local/Atlas replica set verified in this environment)
-- OpenAPI spec (`docs/api/openapi.yaml`) and missing `tickets` collection in DB docs
+- OpenAPI spec (`docs/api/openapi.yaml`) and `tickets` collection spec in `docs/database/collections.md`
 
 ## Remaining blockers / decisions
 1. Confirm auth mechanism decision in docs (custom cookie session implemented as MVP).

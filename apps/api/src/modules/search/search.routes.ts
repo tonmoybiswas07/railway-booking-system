@@ -11,6 +11,7 @@ import { ScheduleModel } from "../../models/schedule.model";
 import { SeatModel } from "../../models/seat.model";
 import { SeatAllocationModel } from "../../models/seat-allocation.model";
 import { trainSearchQuerySchema, availabilityQuerySchema } from "./search.schema";
+import { computeSegmentTimes, getStop, type RouteLike } from "../../lib/journey";
 
 export const searchRouter = Router();
 export const occurrencesRouter = Router();
@@ -21,26 +22,7 @@ function isPastDate(journeyDate: string) {
   return journeyDate < todayStr;
 }
 
-function minutesToMs(min: number) { return min * 60 * 1000; }
-
-type RouteStopLean = { stationId: mongoose.Types.ObjectId | string; stopOrder: number; arrivalOffsetMinutes?: number | null; departureOffsetMinutes?: number | null; dayOffset?: number };
-type RouteLean = { _id: mongoose.Types.ObjectId; code: string; name: string; stops: RouteStopLean[]; isActive: boolean };
-
-function getStop(route: RouteLean, stationId: string) {
-  return route.stops.find((s) => s.stationId.toString() === stationId);
-}
-
-function computeSegmentTimes(occDepartureAt: Date, route: RouteLean, fromId: string, toId: string) {
-  const fromStop = getStop(route, fromId);
-  const toStop = getStop(route, toId);
-  if (!fromStop || !toStop) return null;
-  // departure at from stop uses departureOffsetMinutes (or arrival for origin edge cases)
-  const fromOffset = (fromStop.departureOffsetMinutes ?? fromStop.arrivalOffsetMinutes ?? 0) + (fromStop.dayOffset ?? 0) * 1440;
-  const toOffset = (toStop.arrivalOffsetMinutes ?? toStop.departureOffsetMinutes ?? 0) + (toStop.dayOffset ?? 0) * 1440;
-  const departureAt = new Date(occDepartureAt.getTime() + minutesToMs(fromOffset));
-  const arrivalAt = new Date(occDepartureAt.getTime() + minutesToMs(toOffset));
-  return { fromStop, toStop, departureAt, arrivalAt, durationMinutes: Math.max(0, Math.round((arrivalAt.getTime() - departureAt.getTime()) / 60000)) };
-}
+type RouteLean = RouteLike & { _id: mongoose.Types.ObjectId; code: string; name: string; isActive: boolean };
 
 searchRouter.get("/trains", validateQuery(trainSearchQuerySchema), asyncHandler(async (req, res) => {
   const { fromStationId, toStationId, journeyDate, page, limit, sort, order } = req.query as unknown as {

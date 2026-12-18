@@ -9,12 +9,13 @@ import { UserModel, toSafeUser } from "../../models/user.model";
 import { SessionModel } from "../../models/session.model";
 import {
   adminUsersQuerySchema,
+  changePasswordSchema,
   createAdminSchema,
   updateProfileSchema,
   updateRoleSchema,
   updateUserByAdminSchema,
 } from "./user.schema";
-import { hashPassword } from "../../lib/auth";
+import { hashPassword, hashSessionToken, verifyPassword } from "../../lib/auth";
 
 export const usersRouter = Router();
 export const adminUsersRouter = Router();
@@ -39,6 +40,47 @@ usersRouter.patch(
     );
     if (!updated) throw new AppError({ statusCode: 404, code: "NOT_FOUND", message: "User not found" });
     res.status(200).json({ data: { user: toSafeUser(updated) } });
+  }),
+);
+
+usersRouter.post(
+  "/me/password",
+  requireAuth,
+  validateBody(changePasswordSchema),
+  asyncHandler(async (req, res) => {
+    const { currentPassword, newPassword } = req.body as {
+      currentPassword: string;
+      newPassword: string;
+    };
+    const user = await UserModel.findById(req.authUser!.id).select("+passwordHash");
+    if (!user) throw new AppError({ statusCode: 404, code: "NOT_FOUND", message: "User not found" });
+
+    const valid = await verifyPassword(currentPassword, user.passwordHash);
+    if (!valid) {
+      throw new AppError({
+        statusCode: 422,
+        code: "BUSINESS_RULE_VIOLATION",
+        message: "Current password is incorrect",
+      });
+    }
+
+    user.passwordHash = await hashPassword(newPassword);
+    await user.save();
+
+    // Revoke every other session; keep the current authenticated session active.
+    const currentTokenHash = req.sessionToken ? hashSessionToken(req.sessionToken) : null;
+    const revokeFilter: Record<string, unknown> = {
+      userId: user._id,
+      revokedAt: { $exists: false },
+    };
+    if (currentTokenHash) revokeFilter.tokenHash = { $ne: currentTokenHash };
+    const revoked = await SessionModel.updateMany(revokeFilter, {
+      $set: { revokedAt: new Date() },
+    });
+
+    res.status(200).json({
+      data: { success: true, revokedOtherSessions: revoked.modifiedCount ?? 0 },
+    });
   }),
 );
 

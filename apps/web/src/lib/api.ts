@@ -22,9 +22,10 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   if (!res.ok) {
     const error = (json as { error?: ApiError })?.error;
     const message = error?.message || "Request failed";
-    const err = new Error(message) as Error & { status?: number; code?: string };
+    const err = new Error(message) as Error & { status?: number; code?: string; details?: unknown };
     err.status = res.status;
     err.code = error?.code;
+    err.details = error?.details;
     throw err;
   }
   return json as T;

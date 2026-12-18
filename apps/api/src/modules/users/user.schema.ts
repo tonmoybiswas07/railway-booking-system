@@ -12,6 +12,20 @@ export const updateProfileSchema = z
     message: "At least one field must be provided",
   });
 
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, "Current password is required").max(128),
+    newPassword: z
+      .string()
+      .min(8, "New password must be at least 8 characters")
+      .max(128, "New password is too long"),
+  })
+  .strict()
+  .refine((val) => val.currentPassword !== val.newPassword, {
+    message: "New password must be different from current password",
+    path: ["newPassword"],
+  });
+
 export const adminUsersQuerySchema = paginationQuerySchema.extend({
   role: z.enum(ROLES).optional(),
   status: z.enum(["active", "inactive", "locked"]).optional(),

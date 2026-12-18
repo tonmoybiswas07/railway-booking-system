@@ -17,6 +17,8 @@ import { adminSchedulesRouter } from "./modules/schedules/schedule.routes";
 import { adminOccurrencesRouter } from "./modules/schedules/occurrence.routes";
 import { searchRouter, occurrencesRouter } from "./modules/search/search.routes";
 import { bookingsRouter } from "./modules/bookings/booking.routes";
+import { ticketsRouter } from "./modules/tickets/ticket.routes";
+import { paymentsRouter } from "./modules/payments/payment.routes";
 
 export const app = express();
 
@@ -63,6 +65,8 @@ app.use("/api/v1/admin/occurrences", adminOccurrencesRouter);
 app.use("/api/v1/search", searchRouter);
 app.use("/api/v1/occurrences", occurrencesRouter);
 app.use("/api/v1/bookings", bookingsRouter);
+app.use("/api/v1/tickets", ticketsRouter);
+app.use("/api/v1/payments", paymentsRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

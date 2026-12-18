@@ -21,8 +21,13 @@ export const bookingIdParamSchema = z.object({
   id: z.string().regex(/^[0-9a-fA-F]{24}$/, "Invalid booking id"),
 }).strict();
 
+const journeyDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "journeyDate must be YYYY-MM-DD");
+
 export const myBookingsQuerySchema = paginationQuerySchema.extend({
   status: z.enum(["pending_payment", "confirmed", "cancelled", "expired"]).optional(),
+  journeyDate: journeyDateSchema.optional(),
 }).strict();
 
 export const cancelBookingSchema = z.object({

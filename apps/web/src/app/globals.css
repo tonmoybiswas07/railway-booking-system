@@ -12,3 +12,25 @@ body {
   color: #0f1e36;
   font-family: system-ui, -apple-system, sans-serif;
 }
+
+@media print {
+  body {
+    background: #ffffff;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-ticket {
+    border: 1px solid #0f1e36 !important;
+    border-radius: 12px !important;
+    box-shadow: none !important;
+    padding: 24px !important;
+    break-inside: avoid;
+  }
+
+  @page {
+    margin: 12mm;
+  }
+}

@@ -17,3 +17,18 @@ export const PAYMENT_STATUSES = [
 ] as const;
 
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+
+export const REFUND_STATUSES = [
+  "not_requested",
+  "requested",
+  "processing",
+  "refunded",
+  "failed",
+  "not_eligible",
+] as const;
+
+export type RefundStatus = (typeof REFUND_STATUSES)[number];
+
+export const TICKET_STATUSES = ["active", "cancelled", "used"] as const;
+
+export type TicketStatus = (typeof TICKET_STATUSES)[number];

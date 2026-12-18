@@ -16,6 +16,7 @@ const bookingSchema = new Schema(
     currency: { type: String, required: true, default: "BDT" },
     status: { type: String, enum: ["pending_payment", "confirmed", "cancelled", "expired"], required: true, default: "pending_payment" },
     paymentStatus: { type: String, enum: ["unpaid", "pending", "paid", "failed", "refunded"], required: true, default: "unpaid" },
+    refundStatus: { type: String, enum: ["not_requested", "requested", "processing", "refunded", "failed", "not_eligible"], required: true, default: "not_requested" },
     holdExpiresAt: { type: Date, required: true },
     idempotencyKey: { type: String, required: true },
     confirmedAt: { type: Date },
