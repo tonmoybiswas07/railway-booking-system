@@ -121,6 +121,10 @@ export async function updateManagedUser(input: {
     });
   }
 
+  if (input.updates.status !== undefined && input.updates.status !== "active") {
+    await assertNotLastActiveSuperAdmin(target);
+  }
+
   const isSelf = target._id.toString() === input.actor.id;
   if (isSelf && input.updates.status !== undefined && input.updates.status !== target.status) {
     throw new AppError({
@@ -128,10 +132,6 @@ export async function updateManagedUser(input: {
       code: "BUSINESS_RULE_VIOLATION",
       message: "You cannot change your own account status",
     });
-  }
-
-  if (input.updates.status !== undefined && input.updates.status !== "active") {
-    await assertNotLastActiveSuperAdmin(target);
   }
 
   const before = safeUserSnapshot(target);
@@ -182,6 +182,11 @@ export async function changeUserRole(input: {
     throw new AppError({ statusCode: 404, code: "NOT_FOUND", message: "User not found" });
   }
 
+  // Protect the last active super_admin from demotion.
+  if (target.role === "super_admin") {
+    await assertNotLastActiveSuperAdmin(target);
+  }
+
   // Prevent self privilege escalation/demotion mistakes.
   if (target._id.toString() === input.actor.id) {
     throw new AppError({
@@ -189,11 +194,6 @@ export async function changeUserRole(input: {
       code: "BUSINESS_RULE_VIOLATION",
       message: "You cannot change your own role",
     });
-  }
-
-  // Protect the last active super_admin from demotion.
-  if (target.role === "super_admin") {
-    await assertNotLastActiveSuperAdmin(target);
   }
 
   const previousRole = target.role;

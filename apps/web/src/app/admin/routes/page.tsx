@@ -150,7 +150,9 @@ export default function AdminRoutesPage() {
         <Pager page={meta.page} totalPages={meta.totalPages} onPage={setPage} />
       </Card>
 
-      <ConfirmDialog open={Boolean(confirmId)} title="Deactivate route?" message="Referenced routes are deactivated to preserve historical schedules/bookings." onCancel={() => setConfirmId(null)} onConfirm={() => confirmId && void deactivate(confirmId)} />
+      <ConfirmDialog open={Boolean(confirmId)} title="Deactivate route?" message="Referenced routes are deactivated to preserve historical schedules/bookings." onCancel={() => setConfirmId(null)} onConfirm={() => {
+          if (confirmId) void deactivate(confirmId);
+        }} />
     </div>
   );
 }

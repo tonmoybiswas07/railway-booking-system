@@ -102,7 +102,9 @@ export default function AdminStationsPage() {
         <Pager page={meta.page} totalPages={meta.totalPages} onPage={setPage} />
       </Card>
 
-      <ConfirmDialog open={Boolean(confirmId)} title="Deactivate station?" message="Referenced stations are deactivated to preserve historical booking data." onCancel={() => setConfirmId(null)} onConfirm={() => confirmId && void deactivate(confirmId)} />
+      <ConfirmDialog open={Boolean(confirmId)} title="Deactivate station?" message="Referenced stations are deactivated to preserve historical booking data." onCancel={() => setConfirmId(null)} onConfirm={() => {
+          if (confirmId) void deactivate(confirmId);
+        }} />
     </div>
   );
 }

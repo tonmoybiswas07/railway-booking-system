@@ -81,7 +81,9 @@ export default function AdminTrainsPage() {
         <Pager page={meta.page} totalPages={meta.totalPages} onPage={setPage} />
       </Card>
 
-      <ConfirmDialog open={Boolean(confirmId)} title="Deactivate train?" message="Referenced trains are deactivated to preserve historical schedules/bookings." onCancel={() => setConfirmId(null)} onConfirm={() => confirmId && void deactivate(confirmId)} />
+      <ConfirmDialog open={Boolean(confirmId)} title="Deactivate train?" message="Referenced trains are deactivated to preserve historical schedules/bookings." onCancel={() => setConfirmId(null)} onConfirm={() => {
+          if (confirmId) void deactivate(confirmId);
+        }} />
     </div>
   );
 }

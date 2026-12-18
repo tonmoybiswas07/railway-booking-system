@@ -32,19 +32,6 @@ export type OccurrenceLean = {
   arrivalAt: Date;
 };
 
-type BookingDoc = {
-  _id: mongoose.Types.ObjectId;
-  userId: mongoose.Types.ObjectId;
-  occurrenceId: mongoose.Types.ObjectId;
-  status: string;
-  paymentStatus: "unpaid" | "pending" | "paid" | "failed" | "refunded";
-  refundStatus?: string;
-  holdExpiresAt: Date | string;
-  toObject: () => Record<string, unknown>;
-  save: (options?: unknown) => Promise<unknown>;
-  [key: string]: unknown;
-};
-
 export async function expireBookingIfNeeded(booking: BookingLike): Promise<BookingLike> {
   if (booking.status !== "pending_payment") return booking;
   if (new Date(booking.holdExpiresAt).getTime() > Date.now()) return booking;

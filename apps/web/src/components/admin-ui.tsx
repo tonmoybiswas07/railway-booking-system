@@ -1,6 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
+import { useAuth } from "@/components/auth-provider";
+import { Badge } from "./passenger-ui";
+import { roleLabel, roleTone, userStatusLabel, userStatusTone } from "@/lib/admin";
 
 export function Card({
   title,
@@ -56,6 +60,39 @@ export function StateBlock({
   return null;
 }
 
+export function SuperAdminGuard({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  if (user?.role !== "super_admin") {
+    return (
+      <div className="rounded-2xl border border-[#E7E2DA] bg-white p-6 shadow-sm">
+        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-coral-600">Restricted</p>
+        <h2 className="mt-2 font-display text-2xl font-semibold text-navy-950">
+          Super admin access required
+        </h2>
+        <p className="mt-2 max-w-xl text-sm text-navy-700">
+          Admin accounts, audit logs and system settings are available only to super admins.
+          The API also rejects these requests with a 403 response.
+        </p>
+        <Link
+          href="/admin"
+          className="mt-5 inline-flex rounded-md bg-navy-950 px-4 py-2 text-sm font-medium text-white hover:bg-navy-900"
+        >
+          Back to dashboard
+        </Link>
+      </div>
+    );
+  }
+  return <>{children}</>;
+}
+
+export function UserStatusBadge({ status }: { status: string }) {
+  return <Badge tone={userStatusTone(status)}>{userStatusLabel(status)}</Badge>;
+}
+
+export function UserRoleBadge({ role }: { role: string }) {
+  return <Badge tone={roleTone(role)}>{roleLabel(role)}</Badge>;
+}
+
 export function ConfirmDialog({
   open,
   title,
@@ -66,33 +103,34 @@ export function ConfirmDialog({
   open: boolean;
   title: string;
   message: string;
-  onConfirm: () => void;
+  onConfirm: () => void | Promise<void>;
   onCancel: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
       <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
         <h3 className="font-display text-xl font-semibold text-navy-950">{title}</h3>
         <p className="mt-2 text-sm text-navy-700">{message}</p>
         <div className="mt-6 flex justify-end gap-2">
-          <button className={secondaryButtonClass} onClick={onCancel} disabled={busy}>
+          <button type="button" className={secondaryButtonClass} onClick={onCancel} disabled={busy}>
             Cancel
           </button>
           <button
+            type="button"
             className="rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
             disabled={busy}
             onClick={async () => {
               setBusy(true);
               try {
-                onConfirm();
+                await onConfirm();
               } finally {
                 setBusy(false);
               }
             }}
           >
-            Confirm
+            {busy ? "Working..." : "Confirm"}
           </button>
         </div>
       </div>

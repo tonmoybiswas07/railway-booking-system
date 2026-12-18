@@ -1,12 +1,12 @@
 # Project Status — Railway Ticket Booking System
 
 ## Date
-- 2026-12-18 (Payment Integration & Digital Ticket Management milestone implemented)
+- 2026-12-18 (Admin & Super Admin Dashboards milestone implemented after Payment Integration & Digital Ticket Management)
 
 ## Summary
-- **Implementation:** foundation + authentication/RBAC + railway core management + train search/seat availability + seat booking/reservation engine + Passenger Dashboard + payment gateway integration (test sandbox + SSLCommerz adapter), server-verified webhooks, digital ticket QR verification, cancellation/refund tracking with admin refund UI.
+- **Implementation:** foundation + authentication/RBAC + railway core management + train search/seat availability + seat booking/reservation engine + Passenger Dashboard + payment gateway integration (test sandbox + SSLCommerz adapter), server-verified webhooks, digital ticket QR verification, cancellation/refund tracking with admin refund UI, admin operations dashboard and super-admin account/audit/settings management.
 - **Production ready:** no.
-- **Next milestone:** Admin booking/customer management and operational reporting; real payment provider go-live remains gated on explicit sandbox approval/credentials.
+- **Next milestone:** real payment provider go-live remains gated on explicit sandbox approval/credentials; API spec/docs alignment and production environment verification remain pending.
 
 ## Completed
 
@@ -26,8 +26,8 @@
 ## Verification results (current — 2026-12-18)
 - `npm run typecheck` ✅ (shared + api + web)
 - `npm run lint` ✅ (shared + api + web; no ESLint warnings/errors)
-- `npm run test -w @railway/api` ✅ (66 passed, 0 failed; includes payment rules + routing/webhook/refund integration tests)
-- `npm run build` ✅ (shared + api + web production build; all payment/refund pages compiled)
+- `npm run test -w @railway/api` ✅ (79 passed, 0 failed; includes payment rules, route/webhook/refund integration tests and 13 admin/super-admin dashboard tests)
+- `npm run build` ✅ (shared + api + web production build; all admin dashboard/operations pages compiled)
 
 ### Railway Core Management (this milestone)
 - **Stations:** admin CRUD + soft-deactivate when referenced, public list/detail, search/filter/pagination, unique code enforcement.
@@ -79,6 +79,19 @@
 - **Frontend:** passenger booking detail adds server-initiated "Pay now" checkout flow with Idempotency-Key, payment error states and refund record display. New `/dashboard/payments/checkout/[id]` (order summary, provider redirect or sandbox result simulation, pending-verification handling), `/dashboard/payments/success` (server verification + confirmed/not-confirmed states), `/dashboard/payments/failure`, and `/dashboard/payments/[id]` (status timeline, booking link, refund details). Payment history links each transaction to status detail with refund info. New admin `/admin/refunds` page with status filter, pagination, refund/payment/booking context, transition modal and idempotent PATCH updates; admin nav/module card updated. Approved ivory/navy/coral UI, Georgia display typography, loading/empty/error states maintained.
 - **Tests:** `payment-rules.test.ts` covers schemas, HMAC signature verification, amount/currency/reference/store checks, SSLCommerz mapping/adapters, webhook state machine, QR signing/parsing, refund transitions and provider helpers. `payment-flow.test.ts` route/service integration tests (in-memory fake Mongoose store + transactional rollback harness) cover rejected/invalid signatures/unknown providers, initiation auth/ownership/hold/idempotency/supersede, verified success confirmation + duplicate webhooks, failed/cancelled/delayed/mismatch/allocation-conflict paths, SSLCommerz server-side validation + owner verify, payment list/detail/verify/simulate ownership + sanitization + production gating, ticket QR view/lazy issuance/admin verification, paid and unpaid cancellations, cutoff/expired rejection, refund creation + admin list/filter/transitions + booking/payment consistency. No live Mongo replica set or live SSLCommerz sandbox call is used in this environment.
 
+### Admin & Super Admin Dashboards (this milestone — 2026-12-18)
+- **RBAC & permission boundaries:** permission matrix applies across API and UI. Operational admin endpoints (`/admin/dashboard`, `/admin/bookings`, `/admin/payments`, `/admin/passengers`, `/admin/refunds`, plus existing station/train/route/schedule management) allow `admin` and `super_admin`; `passenger` gets 403 and unauthenticated requests get 401. Super-admin-only endpoints (`/admin/audit-logs`, `/admin/settings`, admin account creation/role management) enforce `requireRole("super_admin")`. Admin actors using user/passenger APIs are scoped to passenger accounts only; non-passenger accounts return 403.
+- **Privilege-escalation protections:** role changes assign only `admin` or `passenger` (strict schema rejects `super_admin` and extra fields); self role/status changes are blocked; the last active `super_admin` cannot be demoted or deactivated (409 CONFLICT checked before self-change checks); role/status changes revoke active sessions; strict Zod schemas reject unexpected fields everywhere.
+- **Admin dashboard overview:** `GET /api/v1/admin/dashboard/summary` returns totals (bookings, passenger accounts, active trains/schedules/stations/routes), revenue snapshot (`grossCollectedMinor`, `refundedAmountMinor`, `netRevenueMinor`, payment/refund counts), latest 5 enriched recent bookings and pending cancellation/refund requests with customer summaries. A `system` block (total users/admins/super admins, active sessions, audit entries) is included only for `super_admin`.
+- **Booking management:** `GET /api/v1/admin/bookings` supports pagination, free-text search (booking reference/customer fields), and `status`, `journeyDate`, `trainId`, `occurrenceId`, `userId` filters. `GET /api/v1/admin/bookings/:id` returns enriched booking, customer, passengers, allocations, seats, ticket and refund. `PATCH /api/v1/admin/bookings/:id/cancel` requires a validated reason, overrides the passenger cutoff for operational cancellations, reuses the shared transactional cancellation/refund service, preserves booking history and writes `BOOKING_CANCELLED_BY_ADMIN` audit entries.
+- **Payment & refund management:** `GET /api/v1/admin/payments` lists paginated payments with `status`, `bookingId`, `userId` and reference search filters; shared `payment.enrich.ts` returns safe provider/transaction summaries with booking, refund and customer context while never exposing provider event IDs, idempotency keys, checkout internals or credentials. Payments are never manually marked successful. Existing `/admin/refunds` list/detail/PATCH flow remains with idempotent transitions, and real status transitions now write `REFUND_STATUS_UPDATED` audit entries (no-op idempotent updates do not add duplicate audit entries).
+- **Passenger support:** `GET /api/v1/admin/passengers` lists/searches/paginates passenger accounts only; `GET /api/v1/admin/passengers/:id` returns the safe passenger profile plus latest 20 bookings; `PATCH /api/v1/admin/passengers/:id` allows only `name`, `phone` and `status` (`active`/`inactive`/`locked`), revokes sessions when deactivated/locked and writes `PASSENGER_ACCOUNT_UPDATED` audit entries. Admin/super_admin targets are rejected by passenger endpoints.
+- **Admin account management:** shared `user.service.ts` powers existing `/admin/users` routes: super admins create `admin` accounts (`POST /admin/users/admins`, safe response without password/hash), update managed accounts, and change roles (`PATCH /admin/users/:id/role`); audit actions `ADMIN_ACCOUNT_CREATED`, `ADMIN_ACCOUNT_UPDATED`, `ADMIN_ACCOUNT_STATUS_CHANGED` and `ADMIN_ROLE_CHANGED` capture actor, before/after safe snapshots, metadata and request ID.
+- **Audit logs:** new `AuditLog` model plus `audit.service.ts` with recursive redaction of sensitive keys (password/secret/token/cookie/qrTokenHash/providerEventId/idempotencyKey) before persistence. `GET /api/v1/admin/audit-logs` is super_admin-only with pagination and `action`, `actorRole`, `actorUserId`, `entityType` filters.
+- **System settings:** new `SystemSetting` model and approved allowlist: `booking.holdMinutes` (1–60, default 10) and `cancellation.windowHours` (1–72, default 2). `GET/PATCH /api/v1/admin/settings` are super_admin-only, strict validation rejects unknown keys/out-of-range/non-integer values, unchanged values are no-ops, writes are audited with `SYSTEM_SETTING_UPDATED`, and both settings are wired into booking hold expiry and passenger cancellation eligibility checks.
+- **Frontend admin UI:** responsive admin shell/sidebar with operational links and super_admin-only links (Admin accounts, Audit logs, Settings). Pages: `/admin` overview (stat cards, navy revenue snapshot, super-admin system block, recent bookings, pending cancellations), `/admin/bookings` filters/search/pagination, `/admin/bookings/[id]` detail + operational cancel modal with required reason, `/admin/payments` safe transaction/refund tracking, `/admin/passengers` search/status list, `/admin/passengers/[id]` support form + booking history + activation/deactivation/lock confirmation, `/admin/users` create admin form + filters + edit modal + confirm dialogs for role/status changes, `/admin/audit-logs` filters + expandable before/after/metadata JSON, `/admin/settings` numeric validation + change confirmation. Super-admin pages are additionally guarded in the UI; all pages have loading/empty/error/retry/success states in the approved ivory/navy/coral design.
+- **Tests:** new `apps/api/src/__tests__/admin-dashboard.test.ts` adds 13 route/service tests using the fake-Mongoose transactional harness (extended with `auditLogs`, `settings`, regex and `$or` filtering) covering auth/RBAC for admin vs super-admin endpoints, admin account creation/audit/escalation rejection, admin-scoped user APIs, role/status protections and last-active-super_admin blocking, booking list/search/filter/detail, operational cancellation override + audit, safe payment listing/filtering, refund permissions/idempotency/audit, passenger support/search/history/passenger-only restriction, dashboard totals/revenue/system visibility, settings validation/persistence/audit and dynamic cancellation-window rules.
+
 ## Previous milestone verification results (2026-12-17)
 - `npm run typecheck` ✅
 - `npm run lint` ✅
@@ -87,12 +100,11 @@
 
 ## Not implemented yet
 - Password reset flow (no email provider/endpoint finalized; conditional)
-- Audit log persistence model (safeguards enforced; audit log collection not yet implemented)
-- Admin booking/customer management endpoints (B4/B5) and broader admin operational UI (refund tracking UI implemented)
 - Real SSLCommerz sandbox/live integration smoke test with approved credentials (adapter + mocked validation tests implemented; `PAYMENT_PROVIDER=test` remains default)
 - Background/cron hold-expiry job (not needed on Vercel; lazy expiry implemented)
 - Full DB-backed integration/e2e tests for real Mongo transactions/concurrency (no local/Atlas replica set verified in this environment; route/service tests use in-memory transactional harness)
 - OpenAPI spec (`docs/api/openapi.yaml`) and `tickets` collection spec in `docs/database/collections.md`
+- Advanced analytics exports/scheduled reports and real-time notification delivery beyond the admin dashboard summary
 
 ## Remaining blockers / decisions
 1. Confirm auth mechanism decision in docs (custom cookie session implemented as MVP).
